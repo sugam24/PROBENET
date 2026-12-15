@@ -90,6 +90,8 @@ def save_ping(
     engine: Engine,
     source: AtlasPingResult,
     normalized: NormalizedPing,
+    *,
+    backfill_attempt_id: int | None = None,
 ) -> str:
     """Persist a canonical ping or detect an existing observation."""
 
@@ -109,6 +111,18 @@ def save_ping(
 
     try:
         with engine.begin() as connection:
+            if backfill_attempt_id is not None:
+                active = connection.execute(
+                    text("""
+                        SELECT id FROM backfill_interval_manifest
+                        WHERE id = :attempt_id AND measurement_id = :measurement_id
+                            AND status = 'running'
+                        FOR SHARE
+                    """),
+                    {"attempt_id": backfill_attempt_id, "measurement_id": source.msm_id},
+                ).scalar_one_or_none()
+                if active is None:
+                    raise RuntimeError("The backfill attempt has lost its claim.")
             raw_id = connection.execute(
                 text("""
                     INSERT INTO raw_results (
@@ -117,7 +131,8 @@ def save_ping(
                         event_time,
                         received_at,
                         payload,
-                        payload_hash
+                        payload_hash,
+                        backfill_attempt_id
                     )
                     VALUES (
                         :measurement_id,
@@ -125,7 +140,8 @@ def save_ping(
                         :event_time,
                         :received_at,
                         CAST(:payload AS JSONB),
-                        :payload_hash
+                        :payload_hash,
+                        :backfill_attempt_id
                     )
                     RETURNING id
                 """),
@@ -136,6 +152,7 @@ def save_ping(
                     "received_at": normalized.received_at,
                     "payload": raw_payload,
                     "payload_hash": event_hash,
+                    "backfill_attempt_id": backfill_attempt_id,
                 },
             ).scalar_one()
 
