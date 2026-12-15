@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
+from probenet.storage.collection_gaps import GAP_FIELDS
 from probenet.storage.database import get_engine
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,17 @@ class PingResponse(BaseModel):
     average_rtt_ms: float | None
     min_rtt_ms: float | None
     max_rtt_ms: float | None
+
+
+class CollectionGapResponse(BaseModel):
+    id: int
+    measurement_id: int
+    start_utc: datetime
+    stop_utc: datetime | None
+    reason: str
+    status: str
+    checked_at: datetime | None
+    report: dict | None
 
 
 # ---------------------------------------------------------
@@ -369,6 +381,10 @@ def get_measurement_monitoring(
         FROM clock AS c
         LEFT JOIN fact_ping AS f
             ON f.measurement_id = :measurement_id
+            AND NOT EXISTS (
+                SELECT 1 FROM raw_results AS r
+                WHERE r.id = f.raw_result_id AND r.backfill_attempt_id IS NOT NULL
+            )
 
         GROUP BY c.checked_at, c.current_bucket
         """,
@@ -424,3 +440,27 @@ def get_measurement_monitoring(
         "continuity_percent": continuity_percent,
         "continuity_status": continuity_status,
     }
+
+
+@app.get(
+    "/measurements/{measurement_id}/gaps",
+    response_model=list[CollectionGapResponse],
+    tags=["Monitoring"],
+)
+def get_measurement_gaps(
+    measurement_id: int,
+    request: Request,
+    limit: int = Query(20, ge=1, le=100),
+):
+    """Show suspected gaps and the result of checking them against historical REST."""
+    ensure_measurement_exists(request, measurement_id)
+    return execute_query(
+        request,
+        f"""
+        SELECT {GAP_FIELDS} FROM collection_gaps
+        WHERE measurement_id = :measurement_id
+        ORDER BY (report->>'status' IS DISTINCT FROM 'source_checked') DESC, id DESC
+        LIMIT :limit
+        """,
+        {"measurement_id": measurement_id, "limit": limit},
+    )
