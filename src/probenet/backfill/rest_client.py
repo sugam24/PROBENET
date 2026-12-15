@@ -5,6 +5,7 @@ import argparse
 import json
 from collections.abc import Iterator
 from datetime import datetime, timezone
+from http.client import HTTPException
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -19,6 +20,10 @@ MAX_WINDOW_SECONDS = 15 * 60
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_LINE_BYTES = 1024 * 1024
 REQUEST_TIMEOUT_SECONDS = 30
+
+
+class HistoricalRecordError(ValueError):
+    """The source response contained an invalid observation."""
 
 
 def parse_utc(value: str) -> datetime:
@@ -110,6 +115,8 @@ def fetch_results(url: str) -> list[dict]:
 
 def stream_results(
     url: str,
+    *,
+    metadata: dict | None = None,
 ) -> Iterator[tuple[AtlasPingResult, NormalizedPing]]:
     """Incrementally validate and normalize historical JSONL results.
 
@@ -134,6 +141,19 @@ def stream_results(
         opener=urlopen,
         timeout=REQUEST_TIMEOUT_SECONDS,
     ) as response:
+        headers = getattr(response, "headers", {})
+        status = getattr(response, "status", None)
+        content_length = headers.get("Content-Length")
+        if metadata is not None:
+            metadata.update({
+                "http_status": status,
+                "headers": {
+                    key: headers[key] for key in ("Content-Type", "Content-Length", "Date")
+                    if key in headers
+                },
+            })
+        if status is not None and status != 200:
+            raise RuntimeError(f"Expected a full historical response, received HTTP {status}.")
         while True:
             raw_line = response.readline(MAX_LINE_BYTES + 1)
 
@@ -142,6 +162,8 @@ def stream_results(
 
             line_number += 1
             bytes_read += len(raw_line)
+            if metadata is not None:
+                metadata["lines_read"] = line_number
 
             if len(raw_line) > MAX_LINE_BYTES:
                 raise ValueError(
@@ -157,12 +179,12 @@ def stream_results(
             try:
                 payload = json.loads(raw_line)
             except (ValueError, UnicodeError) as exc:
-                raise ValueError(
+                raise HistoricalRecordError(
                     f"Invalid JSON on line {line_number}"
                 ) from exc
 
             if not isinstance(payload, dict):
-                raise ValueError(
+                raise HistoricalRecordError(
                     f"Expected a JSON object on line {line_number}"
                 )
 
@@ -178,11 +200,14 @@ def stream_results(
                 )
 
             except ValueError as exc:
-                raise ValueError(
-                    f"Invalid ping on line {line_number}: {exc}"
+                raise HistoricalRecordError(
+                    f"Invalid ping on line {line_number}"
                 ) from exc
 
             yield source, normalized
+
+        if content_length is not None and bytes_read != int(content_length):
+            raise RuntimeError("Historical response ended before its declared length.")
 
 
 def main() -> None:
@@ -255,6 +280,7 @@ def main() -> None:
     except (
         ValueError,
         OSError,
+        HTTPException,
         UnicodeError,
         RuntimeError,
     ) as exc:
