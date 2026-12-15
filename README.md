@@ -4,7 +4,7 @@
 
 PROBENET is being built as a globally capable network monitoring and analytics platform, with **Nepal as the initial implementation focus**. The goal is to make network observations useful—and show how much evidence supports each conclusion.
 
-**Completed:** M0 feasibility + M1 streaming collector + M2 PostgreSQL-backed observability MVP · **Next:** M3 historical imports and gap reconciliation · **Full roadmap:** M0–M8
+**Completed:** M0–M3, including historical imports and gap reconciliation · **Next:** M4 analytics engineering with SQL and dbt · **Full roadmap:** M0–M8
 
 [Current progress](#current-progress) · [File guide](#file-guide) · [Getting started](#getting-started-and-running-probenet) · [Roadmap](#roadmap) · [Project references](#project-references)
 
@@ -28,9 +28,9 @@ The current collector receives **global observations** from selected public meas
 | Diagnostics and metrics | Optional JSONL capture/reader, storage-outcome counters and 10-second JSON metrics | Implemented; [results below](#collector-evidence-and-limits) |
 | Delivery semantics | Persistent canonical records and conflict audit; best-effort capture before database commit | [M2 acceptance and limits](docs/m2_acceptance.md) |
 | First usable product | PostgreSQL 17, SQL analytics, FastAPI and manually refreshed Streamlit dashboard | **M2 · Completed** |
-| Historical recovery | Repeatable imports, interval state and gap reconciliation | **M3 · Next** |
+| Historical recovery | Resumable REST imports, durable attempts, and gap reconciliation | **M3 · Completed** |
 
-M0, all 13 M1 tasks and all 12 M2 tasks are completed. The [M2 acceptance report](docs/m2_acceptance.md) records the working end-to-end product; the inspected implementation history reaches `3d49152`. Milestone completion does not establish complete source capture or exactly-once delivery. The [feasibility assessment](docs/feasibility.md) remains the earlier M0 snapshot and still lists evidence gaps; those caveats remain visible rather than being treated as resolved by this status update.
+M0 through M3 are completed. See the [M3 acceptance results](docs/m3_acceptance.md) for replay, restart and reconciliation evidence. The [M2 acceptance report](docs/m2_acceptance.md) records the working end-to-end product; the inspected implementation history reaches `3d49152`. Milestone completion does not establish complete source capture or exactly-once delivery. The [feasibility assessment](docs/feasibility.md) remains the earlier M0 snapshot and still lists evidence gaps; those caveats remain visible rather than being treated as resolved by this status update.
 
 ## File guide
 
@@ -72,7 +72,9 @@ The collector now uses these identities and fingerprints through the PostgreSQL 
 | [`83264759e687`](migrations/versions/83264759e687_create_probe_and_measurement_metadata_.py) | Current metadata tables `dim_probe` and `dim_measurement`. |
 | [`027469e4edd6`](migrations/versions/027469e4edd6_add_canonical_ping_uniqueness.py) | Unique canonical identity `(measurement_id, probe_id, event_time)` and unique `raw_result_id` on `fact_ping`. |
 | [`cab71a5070a6`](migrations/versions/cab71a5070a6_add_ping_conflict_audit_table.py) | `ping_conflicts`: incoming payload/hash linked to the canonical raw record; repeated identical conflicts share one audit row. |
-| [`e4c4ea2cf8bb`](migrations/versions/e4c4ea2cf8bb_add_ping_measurement_time_index.py) | Composite B-tree index `ix_fact_ping_measurement_event_time` on `(measurement_id, event_time)`; current migration head. |
+| [`e4c4ea2cf8bb`](migrations/versions/e4c4ea2cf8bb_add_ping_measurement_time_index.py) | Composite B-tree index `ix_fact_ping_measurement_event_time` on `(measurement_id, event_time)`. |
+| [`631782acbd6e`](migrations/versions/631782acbd6e_create_backfill_interval_manifest.py) | Historical import attempt state and history in `backfill_interval_manifest`. |
+| [`7c41ad6f82be`](migrations/versions/7c41ad6f82be_add_backfill_evidence_and_gaps.py) | Attempt evidence, historical write provenance and suspected collection gaps. |
 
 The repository preserves the first canonical observation when a later payload has the same logical identity and a different hash. Canonical raw/fact writes commit together; conflict audit uses a separate transaction after the canonical-write attempt rolls back.
 
@@ -233,7 +235,7 @@ Unknown measurement IDs return **404**; invalid limits return **422**. Query fai
 
 The dashboard requests up to **168 populated hourly groups** and **100 recent pings** for the selected measurement. Its RTT summary weights rounded hourly means by valid-RTT observation counts; packet loss uses total lost / total sent packets. A set of 168 stored hourly groups is not necessarily a continuous seven-day window. Charts, detail tables and health indicators refresh manually.
 
-Freshness uses the latest **receipt timestamp**: fresh through 5 minutes, delayed above 5 through 15 minutes, and stale above 15 minutes, with separate no-data and clock-skew states (receipt more than 60 seconds ahead of the database clock). Continuity is active five-minute buckets / 12, not per-probe coverage or verified source completeness. The monitoring endpoint scans stored facts for a measurement; it is not a durable gap manifest.
+Freshness uses the latest **live receipt timestamp**: fresh through 5 minutes, delayed above 5 through 15 minutes, and stale above 15 minutes, with separate no-data and clock-skew states (receipt more than 60 seconds ahead of the database clock). Continuity is active five-minute buckets / 12, not per-probe coverage or verified source completeness. The monitoring endpoint scans stored facts for a measurement; it is not a durable gap manifest.
 
 <details>
 <summary><strong>Enable a bounded diagnostic capture and read it back</strong></summary>
@@ -315,7 +317,7 @@ Supplied development evidence also records 13 hourly analytics groups with zero 
 
 The discovery-period Nepal inventory was **111 probes**: 71 abandoned, 17 written off, 16 connected, 5 disconnected and 2 never connected; the connected cohort represented **10 IPv4 ASNs**. These are historical observations, not permanent live counts or the size of the global ingestion stream.
 
-**Current delivery boundary:** source ingestion is best effort; canonical observations and distinct conflict payloads are persisted once their database transactions commit. Identical writes are idempotent, not end-to-end exactly-once ingestion. There is no durable message broker, crash-surviving input queue, automated historical reconciliation or complete proof of source delivery. Metrics reset on restart; collector and dashboard are launched manually, and the dashboard refreshes manually. Stream warnings remain control-message logs/counters rather than completeness evidence. Database-outage recovery and sustained throughput remain unproven; source event timestamps later than receipt times also need investigation.
+**Current delivery boundary:** source ingestion is best effort; canonical observations and distinct conflict payloads are persisted once their database transactions commit. Identical writes are idempotent, not end-to-end exactly-once ingestion. There is no durable message broker, crash-surviving input queue, automated historical reconciliation or complete proof of source delivery. Metrics reset on restart; collector and dashboard are launched manually, and the dashboard refreshes manually. Stream warnings and collector interruptions create suspected gap records. Operators can check closed gaps against historical REST. Database-outage recovery and sustained throughput remain unproven; source event timestamps later than receipt times also need investigation.
 
 The [delivery-guarantees document](docs/delivery_guarantees.md) is an **M1 historical reference**: its statements about no persistent sink/deduplication predate M2 and no longer describe current database writes. Similarly, the [identity document](docs/event-identity.md) explains the key/hash policy but still describes M2 database behavior as future work. Use the repository and [M2 acceptance report](docs/m2_acceptance.md) for current behavior; neither historical document was changed here.
 
@@ -325,7 +327,7 @@ The [delivery-guarantees document](docs/delivery_guarantees.md) is an **M1 histo
 | --- | --- | --- |
 | Collector foundation · M1 | Configured global subscriptions → optional diagnostic capture → bounded asyncio queue → Pydantic validation and normalization | Implemented; extended by M2 persistence |
 | First MVP · M2 | RIPE Atlas WebSocket → asynchronous collector → idempotent PostgreSQL writes/conflict audit → SQL analytics → FastAPI → Streamlit | **Implemented** |
-| Historical recovery · M3 | Bounded REST history → shared contracts → idempotent storage + gap reconciliation | **Next** |
+| Historical recovery · M3 | Bounded REST → shared contracts → canonical PostgreSQL writes and gap reports | **Implemented** |
 | Analytics and scheduling · M4–M5 | Canonical data → SQL/dbt models; Airflow coordinates bounded batch work | Planned |
 | Full platform · M6 onward | Live collector → Kafka → validating consumer → ClickHouse; Parquet archives support rebuilds | Planned |
 
@@ -342,7 +344,7 @@ Milestone names and ordering follow the handbook. Expand a milestone to see the 
 | [M0](#m0) | Verify the data and freeze a realistic scope | **Completed** |
 | [M1](#m1) | Set up the repository, data contract and live collector | **Completed** |
 | [M2](#m2) | Deliver the first complete working product | **Completed** |
-| [M3](#m3) | Make historical imports repeatable and reconcile gaps | **Next** |
+| [M3](#m3) | Make historical imports repeatable and reconcile gaps | **Completed** |
 | [M4](#m4) | Build the analytics engineering layer using SQL and dbt | Planned |
 | [M5](#m5) | Orchestrate the batch pipeline with Airflow | Planned |
 | [M6](#m6) | Upgrade to Kafka, ClickHouse and Parquet | Planned |
@@ -407,14 +409,29 @@ Milestone names and ordering follow the handbook. Expand a milestone to see the 
 
 <a id="m3"></a>
 <details open>
-<summary><strong>M3 · Make historical imports repeatable and reconcile gaps — Next</strong></summary>
+<summary><strong>M3 · Make historical imports repeatable and reconcile gaps — Completed</strong></summary>
 
-- [ ] **M3.01–M3.03:** Build bounded incremental retrieval with shared validation and rate-limit-aware retries.
-- [ ] **M3.04–M3.06:** Track interval states, resumable chunks, overlap, counts and source metadata.
-- [ ] **M3.07–M3.10:** Prove safe reruns/restarts and reconcile a suspected live gap.
-- [ ] **M3.11–M3.12:** Expose a manual backfill command and explain verified versus unresolved history.
+- [x] **M3.01–M3.03** · Stream bounded historical results through shared validation and HTTP retries.
+- [x] **M3.04–M3.06** · Persist attempt state, resume overlapping chunks and record source metadata and outcomes.
+- [x] **M3.07–M3.10** · Verify replay and restart safety, record suspected interruptions, and check a controlled gap against real REST data.
+- [x] **M3.11–M3.12** · Provide operator commands and expose the difference between a checkpoint and source completeness.
 
-**Done when:** rerunning a window preserves canonical counts and unresolved gaps remain visible.
+Apply migrations, then run or resume an explicit historical interval. Repeat the same `run` command to pick up unfinished chunks. Add `--rerun` to deliberately replay all chunks in a window that fits within the command's chunk limit.
+
+```bash
+uv run alembic upgrade head
+uv run python -m probenet.backfill run --measurement 1001 --start 2026-11-01T12:00:00Z --stop 2026-11-01T12:00:20Z
+uv run python -m probenet.backfill status --measurement 1001
+```
+
+To check a closed gap, use its ID from the status output. Repeat the reconciliation command to continue a long gap. Add `--recheck` to revisit empty or conflicted chunks.
+
+```bash
+uv run python -m probenet.backfill reconcile --gap GAP_ID
+uv run python -m probenet.backfill status --gap GAP_ID
+```
+
+A successful checkpoint means the observed REST response reached the canonical sink. The source may still return late or unavailable observations. See the [acceptance report and operating limits](docs/m3_acceptance.md).
 
 </details>
 
@@ -487,7 +504,8 @@ Milestone names and ordering follow the handbook. Expand a milestone to see the 
 | --- | --- |
 | [Master Build Handbook v1.1](docs/ProbeNet_Master_Build_Handbook_v1.1.docx) | Full vision, architecture, original task definitions and acceptance criteria |
 | [M0 feasibility assessment](docs/feasibility.md) | Experiment counts, provenance, constraints, decisions and remaining evidence |
-| [M2 acceptance](docs/m2_acceptance.md) | Current end-to-end verification, measured counters and remaining limitations |
+| [M2 acceptance](docs/m2_acceptance.md) | Live ingestion, API and dashboard acceptance |
+| [M3 acceptance](docs/m3_acceptance.md) | Historical replay and recovery evidence, gap status and operating limits |
 | [Delivery guarantees · M1](docs/delivery_guarantees.md) | Historical pre-persistence semantics and M1 smoke-test evidence |
 | [Event identity](docs/event-identity.md) | Provisional keys, hashing rules and historical validation |
 | `docs/product-scope.md` · not present | Dedicated scope document referenced by the handbook; documentation gap retained |
