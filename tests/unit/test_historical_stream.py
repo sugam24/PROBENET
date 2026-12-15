@@ -166,6 +166,31 @@ def test_stream_rejects_oversized_line(monkeypatch):
         list(stream_for_test())
 
 
+def test_stream_cannot_report_success_for_a_truncated_response(monkeypatch):
+    data = make_jsonl(make_ping())
+    response = BytesIO(data)
+    response.headers = {"Content-Length": str(len(data) * 2)}
+    monkeypatch.setattr(rest_client, "urlopen", lambda *args, **kwargs: response)
+
+    records = stream_for_test()
+    assert next(records)[0].msm_id == 1001
+    with pytest.raises(RuntimeError, match="declared length"):
+        next(records)
+
+
+def test_stream_rejects_http_partial_content_with_valid_records(monkeypatch):
+    response = BytesIO(make_jsonl(make_ping()))
+    response.status = 206
+    metadata = {}
+    monkeypatch.setattr(rest_client, "urlopen", lambda *args, **kwargs: response)
+
+    with pytest.raises(RuntimeError, match="HTTP 206"):
+        list(rest_client.stream_results("https://atlas.ripe.net/", metadata=metadata))
+
+    assert metadata["http_status"] == 206
+    assert response.closed
+
+
 def test_stream_request_uses_jsonl_format():
     start = rest_client.parse_utc("2026-10-31T10:00:00Z")
     stop = rest_client.parse_utc("2026-10-31T10:02:00Z")
