@@ -46,6 +46,7 @@ def open_with_retries(request, *, opener, timeout: int = 30):
             return opener(request, timeout=timeout)
 
         except HTTPError as exc:
+            exc.close()
             if exc.code not in RETRYABLE_HTTP_STATUSES:
                 raise
 
