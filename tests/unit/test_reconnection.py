@@ -2,6 +2,7 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
@@ -10,10 +11,33 @@ from probenet.collectors import subscriber
 
 
 @pytest.mark.asyncio
+async def test_stream_drop_warning_records_suspected_gaps(monkeypatch):
+    write_warning = MagicMock()
+    close_gap = MagicMock()
+    monkeypatch.setattr(subscriber, "record_warning", write_warning)
+    monkeypatch.setattr(subscriber, "close_gaps", close_gap)
+    queue = asyncio.Queue()
+    timestamp = datetime.now(timezone.utc)
+    await queue.put((json.dumps(["atlas_error", {"code": "warning"}]), timestamp))
+    await queue.put((json.dumps(["atlas_subscribed", {"msm": 1001}]), timestamp))
+    consumer = asyncio.create_task(
+        subscriber.process_messages(queue, engine="engine", measurement_ids=[1001, 1004])
+    )
+    try:
+        await asyncio.wait_for(queue.join(), timeout=2)
+        write_warning.assert_called_once_with("engine", [1001, 1004], timestamp)
+        close_gap.assert_called_once_with("engine", [1001])
+    finally:
+        consumer.cancel()
+        await asyncio.gather(consumer, return_exceptions=True)
+
+
+@pytest.mark.asyncio
 async def test_collector_reconnects_after_connection_failure(monkeypatch):
     attempts = 0
     subscriptions = []
     delays = []
+    open_gap = MagicMock()
 
     class FakeWebSocket:
         async def send(self, message):
@@ -35,6 +59,7 @@ async def test_collector_reconnects_after_connection_failure(monkeypatch):
         capture_writer=None,
         metrics=None,
         engine=None,
+        measurement_ids=(),
     ):
         # End the test after successful reconnection.
         raise asyncio.CancelledError()
@@ -46,12 +71,16 @@ async def test_collector_reconnects_after_connection_failure(monkeypatch):
     monkeypatch.setattr(subscriber, "run_pipeline", fake_run_pipeline)
     monkeypatch.setattr(subscriber.asyncio, "sleep", fake_sleep)
     monkeypatch.setattr(subscriber, "get_engine", MagicMock())
+    monkeypatch.setattr(subscriber, "open_gaps", open_gap)
 
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(subscriber.collect(), timeout=2)
 
     assert attempts == 2
     assert delays == [1]
+    assert [call.args[2] for call in open_gap.call_args_list] == [
+        "stream_disconnect", "collector_stopped",
+    ]
 
     assert len(subscriptions) == 3
     assert [
@@ -132,6 +161,7 @@ async def test_backoff_resets_after_stable_connection(monkeypatch):
         capture_writer=None,
         metrics=None,
         engine=None,
+        measurement_ids=(),
     ):
         # Pretend the connection stayed healthy for 65 seconds.
         current_time[0] += 65
