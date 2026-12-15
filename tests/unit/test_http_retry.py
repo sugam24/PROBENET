@@ -30,12 +30,13 @@ def make_http_error(status, retry_after=None):
 def test_retry_after_429(monkeypatch):
     attempts = []
     delays = []
+    failed_body = BytesIO(b"rate limited")
 
     def fake_opener(request, timeout):
         attempts.append(1)
 
         if len(attempts) == 1:
-            raise make_http_error(429, "5")
+            raise HTTPError(request, 429, "rate limited", {"Retry-After": "5"}, failed_body)
 
         return BytesIO(b"success")
 
@@ -49,6 +50,7 @@ def test_retry_after_429(monkeypatch):
     assert response.read() == b"success"
     assert len(attempts) == 2
     assert delays == [5]
+    assert failed_body.closed
 
 
 def test_exponential_backoff_on_503(monkeypatch):
