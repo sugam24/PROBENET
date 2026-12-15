@@ -8,11 +8,14 @@ from pathlib import Path
 from time import monotonic
 
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
 
 from probenet.collectors.metrics import CollectorMetrics
 from probenet.collectors.raw_capture import RawCaptureWriter
 from probenet.contracts.atlas import AtlasPingResult
+from probenet.storage.collection_gaps import close_gaps, open_gaps, record_warning
 from probenet.storage.database import get_engine
 from probenet.storage.ping_repository import (
     PayloadConflictError,
@@ -45,6 +48,13 @@ def log_event(event: str, **fields):
         **fields,
     }
     logger.info(json.dumps(record))
+
+
+async def record_gap(write, engine, measurement_ids, *args):
+    try:
+        await asyncio.to_thread(write, engine, measurement_ids, *args)
+    except SQLAlchemyError as exc:
+        log_event("gap_tracking_error", operation=write.__name__, error_type=type(exc).__name__)
 
 
 def load_measurements() -> list[int]:
@@ -104,6 +114,7 @@ async def process_messages(
     queue: asyncio.Queue,
     metrics=None,
     engine=None,
+    measurement_ids=(),
 ):
     """Validate, normalize and persist queued ping observations."""
     while True:
@@ -128,6 +139,16 @@ async def process_messages(
                 if event_type != "atlas_result":
                     if metrics is not None:
                         metrics.record_control()
+
+                    if (
+                        measurement_ids and event_type == "atlas_error"
+                        and isinstance(payload, dict) and payload.get("code") == "warning"
+                    ):
+                        await record_gap(record_warning, engine, measurement_ids, received_at)
+                    elif event_type == "atlas_subscribed" and isinstance(payload, dict):
+                        subscribed_measurement = payload.get("msm")
+                        if subscribed_measurement in measurement_ids:
+                            await record_gap(close_gaps, engine, [subscribed_measurement])
 
                     log_event(
                         "control_message",
@@ -212,11 +233,12 @@ async def run_pipeline(
     capture_writer=None,
     metrics=None,
     engine=None,
+    measurement_ids=(),
 ):
     """Run producer and consumer with controlled shutdown."""
 
     consumer = asyncio.create_task(
-        process_messages(queue, metrics, engine)
+        process_messages(queue, metrics, engine, measurement_ids)
     )
 
     producer = asyncio.create_task(
@@ -357,6 +379,7 @@ async def collect():
                         capture_writer,
                         metrics,
                         engine,
+                        measurement_ids,
                     )
 
                     log_event(
@@ -364,7 +387,7 @@ async def collect():
                         reason="stream_ended",
                     )
 
-            except (OSError, TimeoutError, ConnectionError) as exc:
+            except (OSError, ConnectionClosed) as exc:
                 log_event(
                     "connection_error",
                     error_type=type(exc).__name__,
@@ -376,6 +399,7 @@ async def collect():
                     "collector_failed",
                     error_type=type(exc).__name__,
                 )
+                await record_gap(open_gaps, engine, measurement_ids, "collector_failed")
                 raise
 
             finally:
@@ -386,6 +410,7 @@ async def collect():
                 ):
                     retry_delay = RECONNECT_INITIAL_DELAY
 
+            await record_gap(open_gaps, engine, measurement_ids, "stream_disconnect")
             log_event(
                 "reconnecting",
                 delay_seconds=retry_delay,
@@ -398,6 +423,9 @@ async def collect():
                 RECONNECT_MAX_DELAY,
             )
 
+    except asyncio.CancelledError:
+        await record_gap(open_gaps, engine, measurement_ids, "collector_stopped")
+        raise
     finally:
         await asyncio.to_thread(engine.dispose)
 
