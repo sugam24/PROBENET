@@ -173,7 +173,7 @@ elif freshness == "delayed":
     )
 elif freshness == "no_data":
     st.warning(
-        "No observations have been stored for this measurement."
+        "No live observations have been stored for this measurement."
     )
 elif freshness == "clock_skew":
     st.warning(
@@ -197,6 +197,33 @@ st.caption(
     "indicator, not a measure of participating probe coverage. "
     "Refresh the dashboard to recalculate these values."
 )
+
+with st.expander("Suspected collection gaps"):
+    gaps = fetch_data(f"/measurements/{measurement_id}/gaps")
+    if gaps:
+        st.caption("A source check covers the REST response. Source completeness is unknown.")
+        status_labels = {
+            "open": "Collector disconnected",
+            "unresolved": "Unresolved",
+            "source_checked": "REST source checked",
+        }
+        st.dataframe([
+            {
+                "Gap ID": gap["id"],
+                "Start": gap["start_utc"],
+                "End": gap["stop_utc"],
+                "Trigger": gap["reason"],
+                "Status": status_labels[gap["status"]],
+                "Recovered pings": (gap["report"] or {}).get("recovered_observations"),
+                "Details": " ".join(
+                    (gap["report"] or {}).get("notes", [])
+                    + [(gap["report"] or {}).get("last_error") or ""]
+                ).strip(),
+            }
+            for gap in gaps
+        ], hide_index=True)
+    else:
+        st.info("No suspected gaps have been recorded for this measurement.")
 
 st.divider()
 
