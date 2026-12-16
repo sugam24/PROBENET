@@ -1,0 +1,142 @@
+version: 2
+
+models:
+  - name: stg_raw_results
+    description: One row per persisted payload with identity, load time, provenance, and shape validation.
+    columns:
+      - name: raw_result_id
+        data_tests: [unique, not_null]
+      - name: payload_status
+        description: Validated ping shape or invalid persisted payload.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['valid_ping']
+  - name: stg_ping_observations
+    description: One typed row per operational canonical ping with an explicit RTT status.
+    columns:
+      - name: raw_result_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_raw_results')
+                field: raw_result_id
+  - name: stg_probe_metadata
+    description: One row per probe ID in the current metadata catalog.
+  - name: stg_measurement_metadata
+    description: One row per measurement ID in the current metadata catalog.
+  - name: stg_collection_gaps
+    description: One row per suspected collection gap with typed reconciliation fields.
+  - name: dim_probe_current
+    description: One row per known or observed probe ID. Missing metadata leaves descriptive fields null.
+    columns:
+      - name: probe_id
+        data_tests: [unique, not_null]
+      - name: metadata_known
+        description: True when the current probe catalog contains this ID.
+  - name: dim_measurement_current
+    description: One row per known, observed, or gap-associated measurement ID with current metadata.
+    columns:
+      - name: measurement_id
+        data_tests: [unique, not_null]
+      - name: metadata_known
+        description: True when the current measurement catalog contains this ID.
+  - name: fct_ping
+    description: One row per canonical measurement, probe, and event timestamp, rebuilt from operational storage.
+    columns:
+      - name: ping_id
+        data_tests: [unique, not_null]
+      - name: raw_result_id
+        data_tests: [unique, not_null]
+      - name: measurement_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_measurement_current')
+                field: measurement_id
+      - name: probe_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_probe_current')
+                field: probe_id
+      - name: event_time
+        description: Source event time used for UTC bucketing.
+        data_tests: [not_null]
+      - name: received_at
+        description: Receipt time for live data or retrieval time for backfill data.
+      - name: persisted_at
+        description: Raw row insertion timestamp in PostgreSQL.
+      - name: ingestion_source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['live', 'backfill']
+      - name: rtt_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['measured', 'no_reply', 'missing_rtt', 'no_packets_sent']
+      - name: average_rtt_ms
+        description: Mean RTT for the observation, in milliseconds, or null when unavailable.
+      - name: packet_loss_ratio
+        description: Fraction of sent packets that received no reply. Null when no packets were sent.
+  - name: agg_ping_hourly
+    description: One row per measurement and UTC event hour. Means weight observations with RTT equally.
+    data_tests:
+      - unique_grain:
+          arguments:
+            columns: [measurement_id, hour_utc]
+    columns:
+      - name: hour_utc
+        data_tests: [not_null]
+      - name: unique_probes
+        description: Distinct probes across all canonical observations in this bucket.
+      - name: packet_loss_ratio
+        description: Total lost packets divided by all sent packets for this bucket.
+  - name: agg_ping_daily
+    description: One row per measurement and UTC event day. Counts and rates are computed from facts for the whole day.
+    data_tests:
+      - unique_grain:
+          arguments:
+            columns: [measurement_id, day_utc]
+    columns:
+      - name: day_utc
+        data_tests: [not_null]
+  - name: agg_ping_probe_hourly
+    description: One row per measurement, probe, and UTC event hour to compare contribution and loss across probes.
+    data_tests:
+      - unique_grain:
+          arguments:
+            columns: [measurement_id, probe_id, hour_utc]
+    columns:
+      - name: hour_utc
+        data_tests: [not_null]
+  - name: rpt_collection_gaps
+    description: One row per suspected gap. A source check reports observed REST results and source completeness stays unknown.
+    columns:
+      - name: gap_id
+        data_tests: [unique, not_null]
+      - name: measurement_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_measurement_current')
+                field: measurement_id
+      - name: reconciliation_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['open', 'unresolved', 'source_checked']
+      - name: source_completeness
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['unknown']
