@@ -1,0 +1,23 @@
+version: 2
+
+sources:
+  - name: operational
+    description: Alembic-managed ProbeNet ingestion and control tables in PostgreSQL.
+    schema: "{{ env_var('PROBENET_DBT_SOURCE_SCHEMA', 'public') }}"
+    tables:
+      - name: raw_results
+        description: Validated source payloads and write provenance for canonical observations.
+        config:
+          loaded_at_field: persisted_at
+          freshness:
+            warn_after: {count: 15, period: minute}
+            error_after: {count: 60, period: minute}
+            filter: backfill_attempt_id is null
+      - name: fact_ping
+        description: Canonical observations normalized by the shared live and historical ingestion code.
+      - name: dim_probe
+        description: Latest known metadata for a subset of probes.
+      - name: dim_measurement
+        description: Latest known measurement metadata.
+      - name: collection_gaps
+        description: Suspected collection intervals and the outcome of any REST check.
