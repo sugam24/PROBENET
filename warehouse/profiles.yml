@@ -1,0 +1,12 @@
+probenet_warehouse:
+  target: local
+  outputs:
+    local:
+      type: postgres
+      host: 127.0.0.1
+      port: 5434
+      user: probenet
+      password: "{{ env_var('DBT_ENV_SECRET_PROBENET_PASSWORD', '') or env_var('PROBENET_DB_PASSWORD') }}"
+      dbname: probenet
+      schema: "{{ env_var('PROBENET_DBT_SCHEMA', 'analytics') }}"
+      threads: 2
