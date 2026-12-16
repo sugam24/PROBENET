@@ -4,7 +4,7 @@
 
 PROBENET is being built as a globally capable network monitoring and analytics platform, with **Nepal as the initial implementation focus**. The goal is to make network observations useful—and show how much evidence supports each conclusion.
 
-**Completed:** M0–M3, including historical imports and gap reconciliation · **Next:** M4 analytics engineering with SQL and dbt · **Full roadmap:** M0–M8
+**Completed:** M0–M4, including the PostgreSQL dbt warehouse · **Next:** M5 batch orchestration with Airflow · **Full roadmap:** M0–M8
 
 [Current progress](#current-progress) · [File guide](#file-guide) · [Getting started](#getting-started-and-running-probenet) · [Roadmap](#roadmap) · [Project references](#project-references)
 
@@ -29,8 +29,9 @@ The current collector receives **global observations** from selected public meas
 | Delivery semantics | Persistent canonical records and conflict audit; best-effort capture before database commit | [M2 acceptance and limits](docs/m2_acceptance.md) |
 | First usable product | PostgreSQL 17, SQL analytics, FastAPI and manually refreshed Streamlit dashboard | **M2 · Completed** |
 | Historical recovery | Resumable REST imports, durable attempts, and gap reconciliation | **M3 · Completed** |
+| Analytics engineering | PostgreSQL/dbt warehouse, tested reporting models, and replay-safe rebuilds | **M4 · Completed** |
 
-M0 through M3 are completed. See the [M3 acceptance results](docs/m3_acceptance.md) for replay, restart and reconciliation evidence. The [M2 acceptance report](docs/m2_acceptance.md) records the working end-to-end product; the inspected implementation history reaches `3d49152`. Milestone completion does not establish complete source capture or exactly-once delivery. The [feasibility assessment](docs/feasibility.md) remains the earlier M0 snapshot and still lists evidence gaps; those caveats remain visible rather than being treated as resolved by this status update.
+See the [M3 acceptance results](docs/m3_acceptance.md) for replay, restart and reconciliation evidence and the [M4 warehouse guide](docs/m4_warehouse.md) for the reporting models. The [M2 acceptance report](docs/m2_acceptance.md) records the working end-to-end product; the inspected implementation history reaches `3d49152`. Milestone completion does not establish complete source capture or exactly-once delivery. The [feasibility assessment](docs/feasibility.md) remains the earlier M0 snapshot and still lists evidence gaps; those caveats remain visible rather than being treated as resolved by this status update.
 
 ## File guide
 
@@ -328,7 +329,8 @@ The [delivery-guarantees document](docs/delivery_guarantees.md) is an **M1 histo
 | Collector foundation · M1 | Configured global subscriptions → optional diagnostic capture → bounded asyncio queue → Pydantic validation and normalization | Implemented; extended by M2 persistence |
 | First MVP · M2 | RIPE Atlas WebSocket → asynchronous collector → idempotent PostgreSQL writes/conflict audit → SQL analytics → FastAPI → Streamlit | **Implemented** |
 | Historical recovery · M3 | Bounded REST → shared contracts → canonical PostgreSQL writes and gap reports | **Implemented** |
-| Analytics and scheduling · M4–M5 | Canonical data → SQL/dbt models; Airflow coordinates bounded batch work | Planned |
+| Analytics engineering · M4 | Canonical PostgreSQL data → dbt facts, dimensions, aggregates, and gap reports | **Implemented** |
+| Batch scheduling · M5 | Airflow coordinates bounded imports and warehouse builds | Next |
 | Full platform · M6 onward | Live collector → Kafka → validating consumer → ClickHouse; Parquet archives support rebuilds | Planned |
 
 PostgreSQL currently stores canonical observations and metadata; in the longer-term architecture it remains the control plane for catalogs, intervals and job state. Live and historical paths must share event identity and metric definitions. Additional countries use the same platform; Nepal is the first cohort. Heavy infrastructure is introduced only after the earlier product gates work locally.
@@ -345,8 +347,8 @@ Milestone names and ordering follow the handbook. Expand a milestone to see the 
 | [M1](#m1) | Set up the repository, data contract and live collector | **Completed** |
 | [M2](#m2) | Deliver the first complete working product | **Completed** |
 | [M3](#m3) | Make historical imports repeatable and reconcile gaps | **Completed** |
-| [M4](#m4) | Build the analytics engineering layer using SQL and dbt | Planned |
-| [M5](#m5) | Orchestrate the batch pipeline with Airflow | Planned |
+| [M4](#m4) | Build the analytics engineering layer using SQL and dbt | **Completed** |
+| [M5](#m5) | Orchestrate the batch pipeline with Airflow | **Next** |
 | [M6](#m6) | Upgrade to Kafka, ClickHouse and Parquet | Planned |
 | [M7](#m7) | Make ProbeNet useful, measurable and resilient | Planned |
 | [M8](#m8) | Package, document and demonstrate the complete project | Planned |
@@ -437,14 +439,15 @@ A successful checkpoint means the observed REST response reached the canonical s
 
 <a id="m4"></a>
 <details>
-<summary><strong>M4 · Build the analytics engineering layer using SQL and dbt</strong></summary>
+<summary><strong>M4 · Build the analytics engineering layer using SQL and dbt — Completed</strong></summary>
 
-- [ ] **M4.01–M4.05:** Define reporting questions, lineage, grains, dimensions and justified metadata versioning.
-- [ ] **M4.06–M4.09:** Build dbt staging, canonical facts/dimensions and hourly/daily aggregates.
-- [ ] **M4.10–M4.12:** Test quality/freshness and recompute affected windows after late imports.
-- [ ] **M4.13–M4.15:** Document models and verify outputs against independent reference SQL.
+- [x] **M4.01** · Define three [warehouse reporting questions](docs/m4_reporting_questions.md) with a user need and expected output for each.
+- [x] **M4.02–M4.05** · Trace lineage and define the grains, business keys, and current-state dimensions.
+- [x] **M4.06–M4.09** · Build the PostgreSQL dbt project with staging, canonical facts and dimensions, and the reporting marts.
+- [x] **M4.10–M4.12** · Test data quality and source freshness, and verify that rebuilds include late imports and preserve replay results.
+- [x] **M4.13–M4.15** · Document models, compare outputs with independent SQL, and provide example warehouse queries.
 
-**Done when:** documented bronze/silver/gold models produce tested, replay-safe analytical results.
+The [warehouse guide](docs/m4_warehouse.md) covers local build commands, lineage, metric definitions, and verification.
 
 </details>
 
@@ -506,6 +509,8 @@ A successful checkpoint means the observed REST response reached the canonical s
 | [M0 feasibility assessment](docs/feasibility.md) | Experiment counts, provenance, constraints, decisions and remaining evidence |
 | [M2 acceptance](docs/m2_acceptance.md) | Live ingestion, API and dashboard acceptance |
 | [M3 acceptance](docs/m3_acceptance.md) | Historical replay and recovery evidence, gap status and operating limits |
+| [M4 reporting questions](docs/m4_reporting_questions.md) | Warehouse reporting goals, output grains and metric definitions |
+| [M4 warehouse guide](docs/m4_warehouse.md) | dbt setup, lineage, model definitions, queries and verification |
 | [Delivery guarantees · M1](docs/delivery_guarantees.md) | Historical pre-persistence semantics and M1 smoke-test evidence |
 | [Event identity](docs/event-identity.md) | Provisional keys, hashing rules and historical validation |
 | `docs/product-scope.md` · not present | Dedicated scope document referenced by the handbook; documentation gap retained |
