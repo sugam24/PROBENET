@@ -6,3 +6,7 @@ __pycache__/
 
 # Local collector logs and smoke-test outputs
 data/logs/
+# dbt build artifacts
+/warehouse/target/
+/warehouse/logs/
+/warehouse/dbt_packages/
