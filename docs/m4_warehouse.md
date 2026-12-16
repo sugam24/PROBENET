@@ -57,7 +57,7 @@ Canonical facts reuse the operational deduplication and normalization shared by 
 
 The aggregates count all canonical results as observations. They average available observation-level RTTs, round displayed RTTs to two decimal places, and compute packet-weighted loss as total lost divided by total sent, rounded to four decimal places. Zero sent packets leave loss null. The daily mart counts distinct probes from the facts for that day. UTC timestamps determine bucket membership and ingestion timestamps track when data arrived.
 
-A normal dbt build replaces the fact snapshot and rebuilds all three aggregate tables. This deliberately trades a full scan for a simple, replay-safe rebuild at the current data volume. An old event recovered today updates its original UTC hour, day, and probe-hour on the next build. The aggregate tests use the same fact snapshot as the tables. Run only one dbt build at a time per target schema. Gap and dimension views expose their current source state.
+A normal dbt build replaces the fact snapshot and rebuilds all three aggregate tables. This deliberately trades a full scan for a simple, replay-safe rebuild at the current data volume. An old event recovered today updates its original UTC hour, day, and probe-hour on the next build. The aggregate tests use the same fact snapshot as the tables. The PostgreSQL profile uses one dbt worker to serialize view replacements and dependent queries. Run one dbt build at a time per target schema. Gap and dimension views expose their current source state.
 
 ## Example report queries
 
