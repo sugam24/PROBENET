@@ -1,0 +1,20 @@
+name: probenet_warehouse
+version: "1.0.0"
+config-version: 2
+profile: probenet_warehouse
+require-dbt-version: [">=1.11.17", "<2.0.0"]
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+clean-targets: ["target", "dbt_packages", "logs"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+on-run-start:
+  - "{{ protect_source_schema() }}"
+
+models:
+  probenet_warehouse:
+    +materialized: view
