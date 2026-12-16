@@ -27,3 +27,37 @@ jobs:
 
       - name: Run pytest
         run: uv run --locked pytest -v
+
+  warehouse:
+    runs-on: ubuntu-latest
+    env:
+      PROBENET_DB_PASSWORD: probenet-ci
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: probenet
+          POSTGRES_USER: probenet
+          POSTGRES_PASSWORD: probenet-ci
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U probenet -d probenet"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+
+      - name: Install locked warehouse dependencies
+        run: uv sync --locked --project warehouse
+
+      - name: Verify warehouse on PostgreSQL
+        run: uv run --locked pytest -q tests/integration/check_warehouse.py
