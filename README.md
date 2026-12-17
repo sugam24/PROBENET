@@ -4,7 +4,7 @@
 
 PROBENET is being built as a globally capable network monitoring and analytics platform, with **Nepal as the initial implementation focus**. The goal is to make network observations useful—and show how much evidence supports each conclusion.
 
-**Completed:** M0–M4, including the PostgreSQL dbt warehouse · **Next:** M5 batch orchestration with Airflow · **Full roadmap:** M0–M8
+**Completed:** M0–M5, including Airflow batch orchestration · **Next:** M6 streaming and analytical storage · **Full roadmap:** M0–M8
 
 [Current progress](#current-progress) · [File guide](#file-guide) · [Getting started](#getting-started-and-running-probenet) · [Roadmap](#roadmap) · [Project references](#project-references)
 
@@ -30,6 +30,7 @@ The current collector receives **global observations** from selected public meas
 | First usable product | PostgreSQL 17, SQL analytics, FastAPI and manually refreshed Streamlit dashboard | **M2 · Completed** |
 | Historical recovery | Resumable REST imports, durable attempts, and gap reconciliation | **M3 · Completed** |
 | Analytics engineering | PostgreSQL/dbt warehouse, tested reporting models, and replay-safe rebuilds | **M4 · Completed** |
+| Batch orchestration | Airflow interval runs, resumable backfills, and dbt quality gates | **M5 · Completed** |
 
 See the [M3 acceptance results](docs/m3_acceptance.md) for replay, restart and reconciliation evidence and the [M4 warehouse guide](docs/m4_warehouse.md) for the reporting models. The [M2 acceptance report](docs/m2_acceptance.md) records the working end-to-end product; the inspected implementation history reaches `3d49152`. Milestone completion does not establish complete source capture or exactly-once delivery. The [feasibility assessment](docs/feasibility.md) remains the earlier M0 snapshot and still lists evidence gaps; those caveats remain visible rather than being treated as resolved by this status update.
 
@@ -330,7 +331,7 @@ The [delivery-guarantees document](docs/delivery_guarantees.md) is an **M1 histo
 | First MVP · M2 | RIPE Atlas WebSocket → asynchronous collector → idempotent PostgreSQL writes/conflict audit → SQL analytics → FastAPI → Streamlit | **Implemented** |
 | Historical recovery · M3 | Bounded REST → shared contracts → canonical PostgreSQL writes and gap reports | **Implemented** |
 | Analytics engineering · M4 | Canonical PostgreSQL data → dbt facts, dimensions, aggregates, and gap reports | **Implemented** |
-| Batch scheduling · M5 | Airflow coordinates bounded imports and warehouse builds | Next |
+| Batch scheduling · M5 | Airflow coordinates metadata refresh, bounded imports, and tested warehouse builds | **Implemented** |
 | Full platform · M6 onward | Live collector → Kafka → validating consumer → ClickHouse; Parquet archives support rebuilds | Planned |
 
 PostgreSQL currently stores canonical observations and metadata; in the longer-term architecture it remains the control plane for catalogs, intervals and job state. Live and historical paths must share event identity and metric definitions. Additional countries use the same platform; Nepal is the first cohort. Heavy infrastructure is introduced only after the earlier product gates work locally.
@@ -348,8 +349,8 @@ Milestone names and ordering follow the handbook. Expand a milestone to see the 
 | [M2](#m2) | Deliver the first complete working product | **Completed** |
 | [M3](#m3) | Make historical imports repeatable and reconcile gaps | **Completed** |
 | [M4](#m4) | Build the analytics engineering layer using SQL and dbt | **Completed** |
-| [M5](#m5) | Orchestrate the batch pipeline with Airflow | **Next** |
-| [M6](#m6) | Upgrade to Kafka, ClickHouse and Parquet | Planned |
+| [M5](#m5) | Orchestrate the batch pipeline with Airflow | **Completed** |
+| [M6](#m6) | Upgrade to Kafka, ClickHouse and Parquet | **Next** |
 | [M7](#m7) | Make ProbeNet useful, measurable and resilient | Planned |
 | [M8](#m8) | Package, document and demonstrate the complete project | Planned |
 
@@ -453,11 +454,26 @@ The [warehouse guide](docs/m4_warehouse.md) covers local build commands, lineage
 
 <a id="m5"></a>
 <details>
-<summary><strong>M5 · Orchestrate the batch pipeline with Airflow</strong></summary>
+<summary><strong>M5 · Orchestrate the batch pipeline with Airflow — Completed</strong></summary>
 
-- [ ] **M5.01–M5.03:** Test standalone batch commands, then add a resource-limited interval DAG.
-- [ ] **M5.04–M5.06:** Schedule metadata refresh, bounded imports, dbt transformations and quality gates.
-- [ ] **M5.07–M5.10:** Demonstrate backfills, retries and safe reruns with logs and reconciliation evidence.
+- [x] **M5.01** · Run metadata refresh, a bounded historical import, and the dbt build from the terminal.
+- [x] **M5.02–M5.03** · Run a resource-limited Airflow service and define the UTC interval DAG.
+- [x] **M5.04–M5.06** · Schedule metadata refresh, bounded imports, and dbt transformations and quality checks.
+- [x] **M5.07–M5.10** · Verify historical backfill, replay, retry exhaustion, and stable warehouse totals. [Airflow setup and acceptance evidence](docs/m5_airflow.md)
+
+### Standalone batch commands
+
+With PostgreSQL running and migrations applied, run these commands from the project root. The dbt command uses the separate warehouse environment described in the [warehouse guide](docs/m4_warehouse.md).
+
+```bash
+uv run --locked python -m probenet.storage.load_metadata
+uv run --locked python -m probenet.backfill run --measurement 1001 \
+  --start 2026-11-01T12:00:00Z --stop 2026-11-01T12:00:20Z
+uv run --locked --project warehouse --env-file .env \
+  dbt build --project-dir warehouse --profiles-dir warehouse
+```
+
+Check that the import returns `checkpoint_reached: true` before building the warehouse. If a bounded invocation stops after its chunk limit, rerun the same interval to continue. Airflow supplies explicit UTC interval bounds and requires a complete checkpoint before starting downstream work.
 
 **Done when:** bounded batch workflows are scheduled, auditable and retry-safe.
 
@@ -511,6 +527,7 @@ The [warehouse guide](docs/m4_warehouse.md) covers local build commands, lineage
 | [M3 acceptance](docs/m3_acceptance.md) | Historical replay and recovery evidence, gap status and operating limits |
 | [M4 reporting questions](docs/m4_reporting_questions.md) | Warehouse reporting goals, output grains and metric definitions |
 | [M4 warehouse guide](docs/m4_warehouse.md) | dbt setup, lineage, model definitions, queries and verification |
+| [M5 Airflow guide](docs/m5_airflow.md) | Local orchestration, task graph, run history, and replay evidence |
 | [Delivery guarantees · M1](docs/delivery_guarantees.md) | Historical pre-persistence semantics and M1 smoke-test evidence |
 | [Event identity](docs/event-identity.md) | Provisional keys, hashing rules and historical validation |
 | `docs/product-scope.md` · not present | Dedicated scope document referenced by the handbook; documentation gap retained |
