@@ -1,0 +1,16 @@
+.git
+.agents
+.aws
+.codex
+.env
+.env.*
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+warehouse/target
+warehouse/logs
+warehouse/dbt_packages
+data
+docs
+evidence
