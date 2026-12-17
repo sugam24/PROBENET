@@ -1,35 +1,15 @@
 
 import asyncio
-import os
-from pathlib import Path
 
 import httpx
-from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import URL
+from sqlalchemy import text
+
+from probenet.storage.database import get_engine
 
 BASE_URL = "https://atlas.ripe.net/api/v2"
 
 MEASUREMENT_IDS = [1001, 1004, 1005]
 PROBE_IDS = [7475, 7670]
-
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-load_dotenv(PROJECT_ROOT / ".env")
-
-
-def get_engine():
-    password = os.environ["PROBENET_DB_PASSWORD"]
-
-    database_url = URL.create(
-        drivername="postgresql+psycopg",
-        username="probenet",
-        password=password,
-        host="127.0.0.1",
-        port=5434,
-        database="probenet",
-    )
-
-    return create_engine(database_url)
 
 
 async def fetch_metadata(client, endpoint, identifier):
