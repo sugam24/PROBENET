@@ -8,6 +8,7 @@ services:
 
     profiles:
       - storage
+      - batch
 
     environment:
       POSTGRES_USER: probenet
@@ -26,5 +27,36 @@ services:
       timeout: 5s
       retries: 10
 
+  airflow:
+    profiles: [batch]
+    build:
+      context: .
+      dockerfile: orchestration/Dockerfile
+    command: standalone
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PROBENET_DB_HOST: db
+      PROBENET_DB_PORT: "5432"
+      PROBENET_DB_PASSWORD: ${PROBENET_DB_PASSWORD:?Set PROBENET_DB_PASSWORD}
+      PROBENET_AIRFLOW_SCHEDULED_PROBES: ${PROBENET_AIRFLOW_SCHEDULED_PROBES:-}
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/probenet/orchestration/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__PARALLELISM: "1"
+      AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://127.0.0.1:8080/execution/
+      AIRFLOW__SCHEDULER__USE_JOB_SCHEDULE: ${PROBENET_AIRFLOW_AUTO_SCHEDULE:-true}
+      AIRFLOW__API__WORKERS: "1"
+      AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES: "1"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: admin:admin
+    ports:
+      - "127.0.0.1:8088:8080"
+    volumes:
+      - airflow_data:/opt/airflow
+    cpus: 1.5
+    mem_limit: 2g
+    stop_grace_period: 30s
+
 volumes:
   postgres_data:
+  airflow_data:
