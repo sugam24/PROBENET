@@ -18,8 +18,8 @@ def get_engine() -> Engine:
         drivername="postgresql+psycopg",
         username="probenet",
         password=password,
-        host="127.0.0.1",
-        port=5434,
+        host=os.environ.get("PROBENET_DB_HOST", "127.0.0.1"),
+        port=int(os.environ.get("PROBENET_DB_PORT", "5434")),
         database="probenet",
     )
 
