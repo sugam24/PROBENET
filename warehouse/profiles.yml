@@ -3,8 +3,8 @@ probenet_warehouse:
   outputs:
     local:
       type: postgres
-      host: 127.0.0.1
-      port: 5434
+      host: "{{ env_var('PROBENET_DB_HOST', '127.0.0.1') }}"
+      port: "{{ env_var('PROBENET_DB_PORT', '5434') | int }}"
       user: probenet
       password: "{{ env_var('DBT_ENV_SECRET_PROBENET_PASSWORD', '') or env_var('PROBENET_DB_PASSWORD') }}"
       dbname: probenet
