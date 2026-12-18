@@ -4,7 +4,7 @@
 
 PROBENET is being built as a globally capable network monitoring and analytics platform, with **Nepal as the initial implementation focus**. The goal is to make network observations useful—and show how much evidence supports each conclusion.
 
-**Completed:** M0–M5, including Airflow batch orchestration · **Next:** M6 streaming and analytical storage · **Full roadmap:** M0–M8
+**Completed:** M0–M6, including Airflow orchestration and Kafka/ClickHouse/Parquet streaming · **Next:** M7 · **Full roadmap:** M0–M8
 
 [Current progress](#current-progress) · [File guide](#file-guide) · [Getting started](#getting-started-and-running-probenet) · [Roadmap](#roadmap) · [Project references](#project-references)
 
@@ -31,6 +31,7 @@ The current collector receives **global observations** from selected public meas
 | Historical recovery | Resumable REST imports, durable attempts, and gap reconciliation | **M3 · Completed** |
 | Analytics engineering | PostgreSQL/dbt warehouse, tested reporting models, and replay-safe rebuilds | **M4 · Completed** |
 | Batch orchestration | Airflow interval runs, resumable backfills, and dbt quality gates | **M5 · Completed** |
+| Streaming and analytical storage | Kafka ingestion, ClickHouse queries checked against PostgreSQL, and recoverable Parquet archives | **M6 · Completed locally** · [Runbook and evidence](docs/m6_streaming.md) |
 
 See the [M3 acceptance results](docs/m3_acceptance.md) for replay, restart and reconciliation evidence and the [M4 warehouse guide](docs/m4_warehouse.md) for the reporting models. The [M2 acceptance report](docs/m2_acceptance.md) records the working end-to-end product; the inspected implementation history reaches `3d49152`. Milestone completion does not establish complete source capture or exactly-once delivery. The [feasibility assessment](docs/feasibility.md) remains the earlier M0 snapshot and still lists evidence gaps; those caveats remain visible rather than being treated as resolved by this status update.
 
@@ -319,7 +320,7 @@ Supplied development evidence also records 13 hourly analytics groups with zero 
 
 The discovery-period Nepal inventory was **111 probes**: 71 abandoned, 17 written off, 16 connected, 5 disconnected and 2 never connected; the connected cohort represented **10 IPv4 ASNs**. These are historical observations, not permanent live counts or the size of the global ingestion stream.
 
-**Current delivery boundary:** source ingestion is best effort; canonical observations and distinct conflict payloads are persisted once their database transactions commit. Identical writes are idempotent, not end-to-end exactly-once ingestion. There is no durable message broker, crash-surviving input queue, automated historical reconciliation or complete proof of source delivery. Metrics reset on restart; collector and dashboard are launched manually, and the dashboard refreshes manually. Stream warnings and collector interruptions create suspected gap records. Operators can check closed gaps against historical REST. Database-outage recovery and sustained throughput remain unproven; source event timestamps later than receipt times also need investigation.
+**Delivery boundary:** Direct PostgreSQL ingestion persists validated observations and distinct conflict payloads when their database transactions commit. The M6 Kafka profile adds retained-message replay and commits consumer offsets after durable sink writes. The RIPE Atlas WebSocket feed remains best effort. ProbeNet records suspected stream gaps and can check closed gaps against the historical REST API. [M6 streaming runbook](docs/m6_streaming.md)
 
 The [delivery-guarantees document](docs/delivery_guarantees.md) is an **M1 historical reference**: its statements about no persistent sink/deduplication predate M2 and no longer describe current database writes. Similarly, the [identity document](docs/event-identity.md) explains the key/hash policy but still describes M2 database behavior as future work. Use the repository and [M2 acceptance report](docs/m2_acceptance.md) for current behavior; neither historical document was changed here.
 
@@ -332,9 +333,9 @@ The [delivery-guarantees document](docs/delivery_guarantees.md) is an **M1 histo
 | Historical recovery · M3 | Bounded REST → shared contracts → canonical PostgreSQL writes and gap reports | **Implemented** |
 | Analytics engineering · M4 | Canonical PostgreSQL data → dbt facts, dimensions, aggregates, and gap reports | **Implemented** |
 | Batch scheduling · M5 | Airflow coordinates metadata refresh, bounded imports, and tested warehouse builds | **Implemented** |
-| Full platform · M6 onward | Live collector → Kafka → validating consumer → ClickHouse; Parquet archives support rebuilds | Planned |
+| Streaming storage · M6 | Live collector and REST backfill → Kafka → validating consumer → PostgreSQL and ClickHouse; Parquet rebuilds the projection | **Implemented** |
 
-PostgreSQL currently stores canonical observations and metadata; in the longer-term architecture it remains the control plane for catalogs, intervals and job state. Live and historical paths must share event identity and metric definitions. Additional countries use the same platform; Nepal is the first cohort. Heavy infrastructure is introduced only after the earlier product gates work locally.
+PostgreSQL stores canonical observations, metadata and backfill manifests. Live and historical paths share an event identity and metric definitions. The [M6 streaming runbook](docs/m6_streaming.md) covers the optional streaming profile, retention bounds, and replay evidence.
 
 ## Roadmap
 
@@ -350,7 +351,7 @@ Milestone names and ordering follow the handbook. Expand a milestone to see the 
 | [M3](#m3) | Make historical imports repeatable and reconcile gaps | **Completed** |
 | [M4](#m4) | Build the analytics engineering layer using SQL and dbt | **Completed** |
 | [M5](#m5) | Orchestrate the batch pipeline with Airflow | **Completed** |
-| [M6](#m6) | Upgrade to Kafka, ClickHouse and Parquet | **Next** |
+| [M6](#m6) | Upgrade to Kafka, ClickHouse and Parquet | **Completed locally** |
 | [M7](#m7) | Make ProbeNet useful, measurable and resilient | Planned |
 | [M8](#m8) | Package, document and demonstrate the complete project | Planned |
 
@@ -483,10 +484,11 @@ Check that the import returns `checkpoint_reached: true` before building the war
 <details>
 <summary><strong>M6 · Upgrade to Kafka, ClickHouse and Parquet</strong></summary>
 
-- [ ] **M6.01–M6.05:** Baseline PostgreSQL, plan migration and publish acknowledged events to Kafka.
-- [ ] **M6.06–M6.09:** Build a validating consumer, quarantine failures and prove crash/replay correctness for shared live/batch envelopes.
-- [ ] **M6.10–M6.14:** Add verified ClickHouse reads, bounded Parquet archives and a tested rebuild path.
-- [ ] **M6.15–M6.17:** Measure lag/resources, bound retention and demonstrate retained-message replay.
+- [x] **M6.01** · Record the current PostgreSQL performance and the migration acceptance gates. [PostgreSQL baseline](docs/m6_postgres_baseline.md)
+- [x] **M6.02–M6.05** · Start Kafka and publish acknowledged events from the collector.
+- [x] **M6.06–M6.09:** Build a validating consumer, quarantine failures and prove crash/replay correctness for shared live/batch envelopes.
+- [x] **M6.10–M6.14:** Add verified ClickHouse reads, bounded Parquet archives and a tested rebuild path.
+- [x] **M6.15–M6.17:** Measure lag/resources, bound retention and demonstrate retained-message replay. [Streaming runbook and acceptance evidence](docs/m6_streaming.md)
 
 **Done when:** the dual-pipeline platform has correct analytical serving and demonstrated replay/archive recovery.
 
@@ -528,6 +530,8 @@ Check that the import returns `checkpoint_reached: true` before building the war
 | [M4 reporting questions](docs/m4_reporting_questions.md) | Warehouse reporting goals, output grains and metric definitions |
 | [M4 warehouse guide](docs/m4_warehouse.md) | dbt setup, lineage, model definitions, queries and verification |
 | [M5 Airflow guide](docs/m5_airflow.md) | Local orchestration, task graph, run history, and replay evidence |
+| [M6 PostgreSQL baseline](docs/m6_postgres_baseline.md) | Pre-Kafka performance, reference metrics, and migration gates |
+| [M6 streaming](docs/m6_streaming.md) | Kafka, ClickHouse, Parquet, and controlled recovery evidence |
 | [Delivery guarantees · M1](docs/delivery_guarantees.md) | Historical pre-persistence semantics and M1 smoke-test evidence |
 | [Event identity](docs/event-identity.md) | Provisional keys, hashing rules and historical validation |
 | `docs/product-scope.md` · not present | Dedicated scope document referenced by the handbook; documentation gap retained |

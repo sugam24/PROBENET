@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 .env
 /data/raw/
+/data/archives/
 
 # Local collector logs and smoke-test outputs
 data/logs/

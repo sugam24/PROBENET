@@ -5,6 +5,7 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import datetime
 
+import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -464,3 +465,33 @@ def get_measurement_gaps(
         """,
         {"measurement_id": measurement_id, "limit": limit},
     )
+
+
+@app.get(
+    "/measurements/{measurement_id}/verified-hourly",
+    response_model=list[HourlyMetricsResponse],
+    tags=["Analytics"],
+)
+def get_verified_hourly_metrics(
+    measurement_id: int,
+    request: Request,
+    start: datetime,
+    stop: datetime,
+):
+    """Serve ClickHouse analytics once they match PostgreSQL for the requested interval."""
+    from probenet.streaming.analytics import validate_interval, verified_hourly
+    from probenet.streaming.clickhouse import ClickHouse
+
+    try:
+        start, stop = validate_interval(measurement_id, start, stop)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    ensure_measurement_exists(request, measurement_id)
+    try:
+        with ClickHouse() as clickhouse:
+            return verified_hourly(request.app.state.engine, clickhouse, measurement_id, start, stop)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (RuntimeError, OSError, httpx.HTTPError, SQLAlchemyError) as exc:
+        logger.exception("Verified hourly query failed")
+        raise HTTPException(status_code=503, detail="The analytics comparison is unavailable.") from exc
