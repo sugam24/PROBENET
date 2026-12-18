@@ -15,6 +15,7 @@ class CollectorMetrics:
     pings_inserted: int = 0
     pings_duplicate: int = 0
     pings_conflicting: int = 0
+    pings_kafka_acknowledged: int = 0
     storage_errors: int = 0
 
     maximum_queue_size: int = 0
@@ -41,6 +42,8 @@ class CollectorMetrics:
             self.pings_inserted += 1
         elif result == "duplicate":
             self.pings_duplicate += 1
+        elif result == "kafka_acknowledged":
+            self.pings_kafka_acknowledged += 1
         else:
             raise ValueError(f"Unexpected storage result: {result}")
 
@@ -62,6 +65,7 @@ class CollectorMetrics:
             "pings_inserted": self.pings_inserted,
             "pings_duplicate": self.pings_duplicate,
             "pings_conflicting": self.pings_conflicting,
+            "pings_kafka_acknowledged": self.pings_kafka_acknowledged,
             "storage_errors": self.storage_errors,
             "current_queue_size": current_queue_size,
             "maximum_queue_size": self.maximum_queue_size,

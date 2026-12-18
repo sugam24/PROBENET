@@ -21,6 +21,8 @@ from probenet.storage.ping_repository import (
     PayloadConflictError,
     save_ping,
 )
+from probenet.streaming.envelope import make_envelope
+from probenet.streaming.kafka import Publisher, kafka_enabled
 from probenet.transforms.ping import normalize_ping
 
 STREAM_URL = "wss://atlas-stream.ripe.net/stream/?client=probenet"
@@ -116,7 +118,8 @@ async def process_messages(
     engine=None,
     measurement_ids=(),
 ):
-    """Validate, normalize and persist queued ping observations."""
+    """Validate queued observations and deliver them to the active sink."""
+    publisher = Publisher() if kafka_enabled() else None
     while True:
         raw_message, received_at = await queue.get()
 
@@ -173,12 +176,12 @@ async def process_messages(
                 metrics.record_ping()
 
             try:
-                result = await asyncio.to_thread(
-                    save_ping,
-                    engine,
-                    source,
-                    normalized,
-                )
+                if publisher is None:
+                    result = await asyncio.to_thread(save_ping, engine, source, normalized)
+                else:
+                    event = make_envelope(source, normalized)
+                    await asyncio.to_thread(publisher.send, [event])
+                    result = "kafka_acknowledged"
 
             except PayloadConflictError:
                 if metrics is not None:
