@@ -1,5 +1,6 @@
 
 import json
+from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
@@ -13,8 +14,15 @@ class PayloadConflictError(Exception):
     """Same logical observation identity, different payload hash."""
 
 
+class InactiveBackfillAttempt(RuntimeError):
+    """A historical writer no longer owns its manifest attempt."""
+
+
 class _DuplicatePing(Exception):
     """Internal signal to roll back an identical duplicate."""
+
+    def __init__(self, outcome: str = "duplicate"):
+        self.outcome = outcome
 
 
 def _record_conflict(
@@ -92,6 +100,7 @@ def save_ping(
     normalized: NormalizedPing,
     *,
     backfill_attempt_id: int | None = None,
+    kafka_delivery_id: UUID | None = None,
 ) -> str:
     """Persist a canonical ping or detect an existing observation."""
 
@@ -122,7 +131,7 @@ def save_ping(
                     {"attempt_id": backfill_attempt_id, "measurement_id": source.msm_id},
                 ).scalar_one_or_none()
                 if active is None:
-                    raise RuntimeError("The backfill attempt has lost its claim.")
+                    raise InactiveBackfillAttempt("The backfill attempt has lost its claim.")
             raw_id = connection.execute(
                 text("""
                     INSERT INTO raw_results (
@@ -132,7 +141,8 @@ def save_ping(
                         received_at,
                         payload,
                         payload_hash,
-                        backfill_attempt_id
+                        backfill_attempt_id,
+                        kafka_delivery_id
                     )
                     VALUES (
                         :measurement_id,
@@ -141,7 +151,8 @@ def save_ping(
                         :received_at,
                         CAST(:payload AS JSONB),
                         :payload_hash,
-                        :backfill_attempt_id
+                        :backfill_attempt_id,
+                        :kafka_delivery_id
                     )
                     RETURNING id
                 """),
@@ -153,6 +164,7 @@ def save_ping(
                     "payload": raw_payload,
                     "payload_hash": event_hash,
                     "backfill_attempt_id": backfill_attempt_id,
+                    "kafka_delivery_id": kafka_delivery_id,
                 },
             ).scalar_one()
 
@@ -197,9 +209,9 @@ def save_ping(
             ).scalar_one_or_none()
 
             if fact_id is None:
-                existing_hash = connection.execute(
+                existing_hash, existing_delivery = connection.execute(
                     text("""
-                        SELECT r.payload_hash
+                        SELECT r.payload_hash, r.kafka_delivery_id
                         FROM fact_ping AS f
                         JOIN raw_results AS r
                           ON r.id = f.raw_result_id
@@ -212,17 +224,20 @@ def save_ping(
                         "probe_id": normalized.probe_id,
                         "event_time": normalized.event_time,
                     },
-                ).scalar_one()
+                ).one()
 
                 if existing_hash != event_hash:
                     raise PayloadConflictError(
                         "Existing observation has a different payload hash"
                     )
 
+                if kafka_delivery_id is not None and existing_delivery == kafka_delivery_id:
+                    # Recover the original insert outcome if its sink receipt was lost.
+                    raise _DuplicatePing("inserted")
                 raise _DuplicatePing
 
-    except _DuplicatePing:
-        return "duplicate"
+    except _DuplicatePing as exc:
+        return exc.outcome
 
     except PayloadConflictError:
         _record_conflict(

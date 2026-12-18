@@ -23,6 +23,9 @@ from probenet.storage.interval_manifest import (
     start_attempt,
 )
 from probenet.storage.ping_repository import PayloadConflictError, save_ping
+from probenet.streaming.delivery import BackfillPublisher
+from probenet.streaming.envelope import make_envelope
+from probenet.streaming.kafka import BATCH_SIZE, kafka_enabled
 
 CHUNK_DURATION = timedelta(minutes=5)
 CHUNK_OVERLAP = timedelta(seconds=15)
@@ -114,6 +117,8 @@ def import_chunk(engine, measurement_id, window, request_start, probe_ids, gap_i
     }
     probes = set()
     try:
+        publisher = BackfillPublisher(engine) if kafka_enabled() else None
+        pending = []
         with closing(stream_results(url, metadata=evidence["api"])) as records:
             for source, ping in records:
                 evidence["fetched_count"] += 1
@@ -133,6 +138,12 @@ def import_chunk(engine, measurement_id, window, request_start, probe_ids, gap_i
                     evidence["window_observations"] += 1
                     probes.add(ping.probe_id)
 
+                if publisher is not None:
+                    pending.append(make_envelope(source, ping, attempt_id=attempt_id))
+                    if len(pending) == BATCH_SIZE:
+                        flush_backfill(publisher, pending, evidence)
+                    continue
+
                 try:
                     outcome = save_ping(
                         engine, source, ping, backfill_attempt_id=attempt_id
@@ -141,6 +152,8 @@ def import_chunk(engine, measurement_id, window, request_start, probe_ids, gap_i
                     evidence["conflict_count"] += 1
                 else:
                     evidence[f"{outcome}_count"] += 1
+        if pending:
+            flush_backfill(publisher, pending, evidence)
 
     except (Exception, KeyboardInterrupt) as exc:
         evidence["fetched_count"] = max(
@@ -180,6 +193,15 @@ def import_chunk(engine, measurement_id, window, request_start, probe_ids, gap_i
     )
     finish_attempt(engine, attempt_id, "succeeded", evidence=evidence)
     return {"id": attempt_id, "status": "succeeded", "evidence": evidence}
+
+
+def flush_backfill(publisher, pending, evidence):
+    outcomes = publisher.send_and_wait(pending)
+    for outcome in outcomes:
+        evidence[f"{outcome}_count"] += 1
+    if "rejected" in outcomes:
+        raise ValueError("The historical Kafka consumer quarantined an observation.")
+    pending.clear()
 
 
 def run_chunks(

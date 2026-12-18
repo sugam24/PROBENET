@@ -18,6 +18,7 @@ from probenet.storage.interval_manifest import (
     list_attempts,
     start_attempt,
 )
+from probenet.storage.ping_repository import save_ping
 from probenet.transforms.ping import normalize_ping
 
 
@@ -83,6 +84,26 @@ def aggregates(engine, measurement):
             """),
             {"measurement": measurement},
         ).one()
+
+
+def test_historical_delivery_replays_its_original_insert_outcome(database):
+    engine, measurement = database
+    attempt = create_attempt(engine, measurement, START, STOP)
+    start_attempt(engine, attempt)
+    url = f"https://example.test?start={int(START.timestamp())}&stop={int(STOP.timestamp())}"
+    source, ping = next(fake_source(measurement, [10])(url, metadata={}))
+    delivery_id = uuid4()
+
+    assert save_ping(
+        engine, source, ping, backfill_attempt_id=attempt, kafka_delivery_id=delivery_id
+    ) == "inserted"
+    assert save_ping(
+        engine, source, ping, backfill_attempt_id=attempt, kafka_delivery_id=delivery_id
+    ) == "inserted"
+    assert save_ping(
+        engine, source, ping, backfill_attempt_id=attempt, kafka_delivery_id=uuid4()
+    ) == "duplicate"
+    assert aggregates(engine, measurement)[0] == 1
 
 
 def test_interrupted_import_resumes_and_replay_preserves_aggregates(
