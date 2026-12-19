@@ -140,3 +140,22 @@ def test_projection_failure_leaves_receipts_and_offsets_uncommitted(envelopes, m
     write_receipts.assert_not_called()
     broker.commit.assert_not_called()
     broker.close.assert_called_once()
+
+
+@pytest.mark.parametrize("payload, reason", [(b"not-json", "ValidationError"), (None, "ValidationError")])
+def test_invalid_or_unsupported_messages_are_quarantined(payload, reason, envelopes, monkeypatch):
+    live, _ = envelopes
+    message = Mock()
+    message.error.return_value = None
+    message.key.return_value = live.key
+    incompatible = json.loads(live.model_dump_json())
+    incompatible["schema_version"] = 2
+    message.value.return_value = payload if payload is not None else json.dumps(incompatible).encode()
+    quarantine = Mock()
+    monkeypatch.setattr(consumer, "quarantine", quarantine)
+    engine, projection = Mock(), Mock()
+
+    consumer.process_batch(engine, projection, [message])
+
+    quarantine.assert_called_once_with(engine, message, f"Invalid Kafka ping envelope ({reason}).")
+    projection.insert.assert_called_once_with([])
