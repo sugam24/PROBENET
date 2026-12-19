@@ -4,7 +4,7 @@
 
 PROBENET is being built as a globally capable network monitoring and analytics platform, with **Nepal as the initial implementation focus**. The goal is to make network observations useful—and show how much evidence supports each conclusion.
 
-**Completed:** M0–M6, including Airflow orchestration and Kafka/ClickHouse/Parquet streaming · **Next:** M7 · **Full roadmap:** M0–M8
+**Completed:** M0–M7, including investigation views and verified streaming recovery · **Next:** M8 · **Full roadmap:** M0–M8
 
 [Current progress](#current-progress) · [File guide](#file-guide) · [Getting started](#getting-started-and-running-probenet) · [Roadmap](#roadmap) · [Project references](#project-references)
 
@@ -15,7 +15,7 @@ PROBENET is being built as a globally capable network monitoring and analytics p
 - Which probes and networks contributed to the result?
 - Is an apparent problem in the network—or is the collection pipeline missing data?
 
-The current collector receives **global observations** from selected public measurements; it does not filter ingestion to Nepal. The current dashboard explores stored global observations by measurement. Nepal remains the initial analytical focus; country and ASN filters are future work, not current dashboard controls. Observations from a small probe cohort cannot establish national ISP rankings or country-wide outages.
+The collector receives **global observations** from selected public measurements. The dashboard filters stored observations by measurement, UTC date range, and probe ID. Nepal remains the initial analytical focus. Observations from a small probe cohort cannot establish national ISP rankings or country-wide outages.
 
 ## Current progress
 
@@ -234,7 +234,7 @@ docker compose --profile storage stop db
 | `GET /measurements/{measurement_id}/pings` | Latest persisted observations by event time; `limit` defaults to 50, range **1–500 rows**. |
 | `GET /measurements/{measurement_id}/monitoring` | Latest stored receipt time/age, last-hour count and activity in **12 five-minute buckets**. |
 
-Unknown measurement IDs return **404**; invalid limits return **422**. Query failures map to **503** for connection/operational errors or **500** for other database errors. SQL parameters are bound and responses validated. Row limits bound output; they do not enforce a scan-duration limit. Explicit start/stop, country, ASN and probe query filters are not implemented yet.
+Unknown measurement IDs return **404**. Invalid limits and filter values return **422**. Query failures map to **503** for connection or operational errors and **500** for other database errors. Both `/hourly` and `/pings` accept `probe_id` and a timezone-aware `start` and `stop` pair of up to seven days. The start is inclusive and the stop is exclusive. In the dashboard, select the first and last UTC dates to include both calendar days. Collection health remains measurement-wide.
 
 The dashboard requests up to **168 populated hourly groups** and **100 recent pings** for the selected measurement. Its RTT summary weights rounded hourly means by valid-RTT observation counts; packet loss uses total lost / total sent packets. A set of 168 stored hourly groups is not necessarily a continuous seven-day window. Charts, detail tables and health indicators refresh manually.
 
@@ -352,7 +352,7 @@ Milestone names and ordering follow the handbook. Expand a milestone to see the 
 | [M4](#m4) | Build the analytics engineering layer using SQL and dbt | **Completed** |
 | [M5](#m5) | Orchestrate the batch pipeline with Airflow | **Completed** |
 | [M6](#m6) | Upgrade to Kafka, ClickHouse and Parquet | **Completed locally** |
-| [M7](#m7) | Make ProbeNet useful, measurable and resilient | Planned |
+| [M7](#m7) | Make ProbeNet useful, measurable and resilient | **Completed locally** |
 | [M8](#m8) | Package, document and demonstrate the complete project | Planned |
 
 <a id="m0"></a>
@@ -498,10 +498,11 @@ Check that the import returns `checkpoint_reached: true` before building the war
 <details>
 <summary><strong>M7 · Make ProbeNet useful, measurable and resilient</strong></summary>
 
-- [ ] **M7.01–M7.03:** Add investigation filters, geographic coverage and clearly defined probe metrics.
-- [ ] **M7.04–M7.07:** Build baseline/anomaly evidence views; add DNS/traceroute only if coverage justifies them.
-- [ ] **M7.08–M7.12:** Instrument pipeline health and test schema, network, database and replay failures.
-- [ ] **M7.13–M7.17:** Benchmark ingestion/queries, verify aggregate invariants and document runbooks and correctness limits.
+- [x] **M7.01** · Filter dashboard observations by measurement, UTC date range, and probe.
+- [x] **M7.02–M7.03** · Add geographic coverage and probe metrics with sample counts.
+- [x] **M7.04–M7.07** · Compare probe evidence with documented baselines. Defer DNS and traceroute until source coverage is validated.
+- [x] **M7.08–M7.12** · Monitor pipeline health and test schema, network, database, and replay failures.
+- [x] **M7.13–M7.17** · Benchmark ingestion and queries, verify aggregate invariants, and document recovery and correctness limits. [M7 runbook and evidence](docs/m7_investigation.md)
 
 **Done when:** a useful network investigation and the platform’s tested failure behavior can both be demonstrated.
 
@@ -532,6 +533,7 @@ Check that the import returns `checkpoint_reached: true` before building the war
 | [M5 Airflow guide](docs/m5_airflow.md) | Local orchestration, task graph, run history, and replay evidence |
 | [M6 PostgreSQL baseline](docs/m6_postgres_baseline.md) | Pre-Kafka performance, reference metrics, and migration gates |
 | [M6 streaming](docs/m6_streaming.md) | Kafka, ClickHouse, Parquet, and controlled recovery evidence |
+| [M7 investigation and recovery](docs/m7_investigation.md) | Probe and incident metrics, benchmarks, recovery drills and runbooks |
 | [Delivery guarantees · M1](docs/delivery_guarantees.md) | Historical pre-persistence semantics and M1 smoke-test evidence |
 | [Event identity](docs/event-identity.md) | Provisional keys, hashing rules and historical validation |
 | `docs/product-scope.md` · not present | Dedicated scope document referenced by the handbook; documentation gap retained |
