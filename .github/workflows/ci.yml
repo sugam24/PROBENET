@@ -23,10 +23,10 @@ jobs:
         run: uv sync --locked
 
       - name: Run Ruff
-        run: uv run --locked ruff check src tests
+        run: uv run --locked ruff check src tests scripts orchestration migrations/env.py
 
       - name: Run pytest
-        run: uv run --locked pytest -v
+        run: uv run --locked pytest -q tests/unit
 
   warehouse:
     runs-on: ubuntu-latest
@@ -34,7 +34,7 @@ jobs:
       PROBENET_DB_PASSWORD: probenet-ci
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_DB: probenet
           POSTGRES_USER: probenet
@@ -58,6 +58,20 @@ jobs:
 
       - name: Install locked warehouse dependencies
         run: uv sync --locked --project warehouse --python 3.13
+
+      - name: Check Compose configuration
+        run: docker compose --profile batch --profile streaming config --quiet
+
+      - name: Apply and verify migrations from a fresh database
+        run: |
+          uv run --locked alembic upgrade head
+          uv run --locked alembic current --check-heads
+
+      - name: Verify PostgreSQL persistence and historical recovery
+        run: |
+          uv run --locked python tests/integration/check_ping_storage.py
+          uv run --locked python tests/integration/check_ping_conflicts.py
+          uv run --locked pytest -q tests/integration/check_interval_manifest.py tests/integration/check_backfill.py tests/integration/check_investigations.py
 
       - name: Verify warehouse on PostgreSQL
         run: uv run --locked pytest -q tests/integration/check_warehouse.py

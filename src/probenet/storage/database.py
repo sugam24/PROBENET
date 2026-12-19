@@ -8,13 +8,13 @@ from sqlalchemy.engine import URL, Engine
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
-def get_engine() -> Engine:
-    """Create the PostgreSQL database engine."""
+def database_url() -> URL:
+    """Load the PostgreSQL connection settings shared by the app and migrations."""
     load_dotenv(PROJECT_ROOT / ".env")
 
     password = os.environ["PROBENET_DB_PASSWORD"]
 
-    url = URL.create(
+    return URL.create(
         drivername="postgresql+psycopg",
         username="probenet",
         password=password,
@@ -23,4 +23,7 @@ def get_engine() -> Engine:
         database="probenet",
     )
 
-    return create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": 5})
+
+def get_engine() -> Engine:
+    """Create the PostgreSQL database engine."""
+    return create_engine(database_url(), pool_pre_ping=True, connect_args={"connect_timeout": 5})

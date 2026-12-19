@@ -1,7 +1,7 @@
 [project]
 name = "probenet"
 version = "0.1.0"
-description = "Add your description here"
+description = "RIPE Atlas ingestion, warehouse analytics, and replay-safe network investigations"
 readme = "README.md"
 authors = [
     { name = "sugam24", email = "dahalsugam24@gmail.com" }

@@ -1,6 +1,6 @@
-FROM apache/airflow:3.2.2-python3.13
+FROM apache/airflow:3.2.2-python3.13@sha256:bef4d135ec7b64658cf64089973edd62cab8fd72203f280c7e0952213c17d912
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f /uv /usr/local/bin/uv
 
 USER root
 RUN mkdir -p /opt/probenet && chown airflow:root /opt/probenet

@@ -61,6 +61,27 @@ def fetch_data(endpoint: str, params: dict | None = None):
         st.stop()
 
 
+def plot_hourly(data: pd.DataFrame, field: str, label: str) -> None:
+    chart = data.assign(hour_label=data["hour_utc"].dt.strftime("%Y-%m-%d %H:%M UTC"))
+    st.vega_lite_chart(
+        chart,
+        {
+            "mark": {"type": "line", "point": True},
+            "encoding": {
+                "x": {
+                    "field": "hour_utc", "type": "temporal", "title": "Hour (UTC)",
+                    "scale": {"type": "utc"},
+                },
+                "y": {"field": field, "type": "quantitative", "title": label},
+                "tooltip": [
+                    {"field": "hour_label", "type": "nominal", "title": "Hour (UTC)"},
+                    {"field": field, "type": "quantitative", "title": label},
+                ],
+            },
+        },
+    )
+
+
 # ---------------------------------------------------------
 # Sidebar
 # ---------------------------------------------------------
@@ -69,7 +90,7 @@ with st.sidebar:
     st.header("Dashboard Controls")
     page = st.radio("View", ["Network performance", "Pipeline health"])
 
-    if st.button("🔄 Refresh Data", use_container_width=True):
+    if st.button("🔄 Refresh Data", width="stretch"):
         st.rerun()
 
     st.divider()
@@ -387,13 +408,7 @@ latency_tab, loss_tab = st.tabs(
 )
 
 with latency_tab:
-    st.line_chart(
-        hourly_df.set_index("hour_utc")[
-            ["average_rtt_ms"]
-        ],
-        y_label="Average RTT (ms)",
-        x_label="Hour (UTC)",
-    )
+    plot_hourly(hourly_df, "average_rtt_ms", "Average RTT (ms)")
 
     st.caption(
         "Hours without valid RTT measurements appear "
@@ -407,13 +422,7 @@ with loss_tab:
         loss_chart["packet_loss_ratio"] * 100
     )
 
-    st.line_chart(
-        loss_chart.set_index("hour_utc")[
-            ["packet_loss_percent"]
-        ],
-        y_label="Packet Loss (%)",
-        x_label="Hour (UTC)",
-    )
+    plot_hourly(loss_chart, "packet_loss_percent", "Packet Loss (%)")
 
 
 # ---------------------------------------------------------
@@ -449,7 +458,7 @@ st.dataframe(
         "hour_utc",
         ascending=False,
     ),
-    use_container_width=True,
+    width="stretch",
     hide_index=True,
 )
 
@@ -476,7 +485,7 @@ if pings:
 
     st.dataframe(
         pings_df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
