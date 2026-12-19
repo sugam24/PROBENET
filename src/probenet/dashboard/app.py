@@ -2,10 +2,16 @@
 """ProbeNet dashboard powered by FastAPI and Streamlit."""
 
 import os
+from datetime import datetime, time, timedelta, timezone
 
 import pandas as pd
 import requests
 import streamlit as st
+
+from probenet.dashboard.investigations import (
+    render_investigations,
+    render_pipeline_health,
+)
 
 API_BASE_URL = os.getenv(
     "PROBENET_API_URL",
@@ -37,12 +43,12 @@ st.markdown(
 # ---------------------------------------------------------
 
 
-def fetch_data(endpoint: str):
+def fetch_data(endpoint: str, params: dict | None = None):
     """Fetch JSON data from the ProbeNet API."""
     url = f"{API_BASE_URL}{endpoint}"
 
     try:
-        response = requests.get(url, timeout=15)
+        response = requests.get(url, params=params, timeout=15)
         response.raise_for_status()
         return response.json()
 
@@ -61,6 +67,7 @@ def fetch_data(endpoint: str):
 
 with st.sidebar:
     st.header("Dashboard Controls")
+    page = st.radio("View", ["Network performance", "Pipeline health"])
 
     if st.button("🔄 Refresh Data", use_container_width=True):
         st.rerun()
@@ -77,6 +84,10 @@ with st.sidebar:
 # ---------------------------------------------------------
 # Measurement selection
 # ---------------------------------------------------------
+
+if page == "Pipeline health":
+    render_pipeline_health(fetch_data)
+    st.stop()
 
 measurements = fetch_data("/measurements")
 
@@ -99,6 +110,34 @@ measurement_id = st.selectbox(
 
 selected = measurement_lookup[measurement_id]
 
+with st.sidebar:
+    event_dates = st.date_input(
+        "Event date range (UTC)",
+        value=(),
+        help="Leave empty for the latest stored results, or choose up to seven calendar days.",
+    )
+    probe_id = st.number_input(
+        "Probe ID",
+        min_value=1,
+        max_value=2**31 - 1,
+        value=None,
+        placeholder="All probes",
+    )
+
+filters = {"probe_id": probe_id} if probe_id is not None else {}
+if event_dates:
+    if len(event_dates) != 2:
+        st.info("Select the start and end dates to apply the UTC range.")
+        st.stop()
+    first_day, last_day = event_dates
+    if (last_day - first_day).days >= 7:
+        st.warning("Select a range of at most seven UTC calendar days.")
+        st.stop()
+    filters.update(
+        start=datetime.combine(first_day, time.min, timezone.utc).isoformat(),
+        stop=datetime.combine(last_day + timedelta(days=1), time.min, timezone.utc).isoformat(),
+    )
+
 st.caption(
     f"Target: {selected['target']} | "
     f"Type: {selected['measurement_type']} | "
@@ -114,7 +153,7 @@ monitoring = fetch_data(
     f"/measurements/{measurement_id}/monitoring"
 )
 
-st.subheader("Data Collection Health")
+st.subheader("Measurement-wide Collection Health")
 
 freshness = monitoring["freshness_status"]
 continuity = monitoring["continuity_status"]
@@ -233,11 +272,11 @@ st.divider()
 # ---------------------------------------------------------
 
 hourly = fetch_data(
-    f"/measurements/{measurement_id}/hourly?limit=168"
+    f"/measurements/{measurement_id}/hourly", {"limit": 168, **filters}
 )
 
 pings = fetch_data(
-    f"/measurements/{measurement_id}/pings?limit=100"
+    f"/measurements/{measurement_id}/pings", {"limit": 100, **filters}
 )
 
 
@@ -249,7 +288,7 @@ st.subheader("Network Performance Overview")
 
 if not hourly:
     st.warning(
-        "No stored ping observations exist for this measurement."
+        "No stored ping observations match the selected filters."
     )
     st.stop()
 
@@ -326,10 +365,8 @@ col4.metric(
 )
 
 st.caption(
-    "Summary metrics aggregate the returned stored hourly "
-    "buckets, not necessarily a continuous seven-day window. "
-    "RTT is an observation-weighted average of rounded hourly "
-    "means."
+    "Summary metrics use the matching hourly buckets. "
+    "RTT is an observation-weighted average of rounded hourly means."
 )
 
 st.caption(
@@ -444,8 +481,8 @@ if pings:
     )
 
     st.caption(
-        f"Showing up to 100 recent stored observations "
-        f"for measurement {measurement_id}."
+        "Showing up to 100 recent stored observations "
+        "matching the selected filters."
     )
 
 else:
@@ -453,8 +490,11 @@ else:
 
 
 # ---------------------------------------------------------
-# Footer
+# Investigation
 # ---------------------------------------------------------
+
+st.divider()
+render_investigations(fetch_data, measurement_id, filters, pings[0]["event_time"] if pings else hourly[0]["hour_utc"])
 
 st.divider()
 st.caption(

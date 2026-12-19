@@ -1,10 +1,14 @@
 
 """Tests for ProbeNet's HTTP API."""
 
+from datetime import datetime, timezone
+from unittest.mock import MagicMock, Mock
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
-from probenet.api import main
+from probenet.api import main, pipeline_health
 
 
 @pytest.fixture
@@ -164,3 +168,56 @@ def test_monitoring_reports_stale_data(client):
     assert data["total_five_minute_buckets"] == 12
     assert data["continuity_percent"] == 0.0
     assert data["continuity_status"] == "no_recent_data"
+
+
+@pytest.mark.parametrize("resource", ["hourly", "pings"])
+def test_observation_filters_apply_before_aggregation_or_limit(client, monkeypatch, resource):
+    query = Mock(return_value=[])
+    monkeypatch.setattr(main, "ensure_measurement_exists", Mock())
+    monkeypatch.setattr(main, "execute_query", query)
+
+    response = client.get(f"/measurements/1001/{resource}", params={
+        "start": "2026-11-01T13:00:00+01:00",
+        "stop": "2026-11-01T14:00:00+01:00",
+        "probe_id": 72,
+    })
+
+    assert response.status_code == 200
+    _, sql, parameters = query.call_args.args
+    assert sql.index("event_time >= :start") < sql.index("LIMIT")
+    assert sql.index("event_time < :stop") < sql.index("LIMIT")
+    assert sql.index("probe_id = :probe_id") < sql.index("GROUP BY" if resource == "hourly" else "LIMIT")
+    assert parameters["start"] == datetime(2026, 11, 1, 12, tzinfo=timezone.utc)
+    assert parameters["stop"] == datetime(2026, 11, 1, 13, tzinfo=timezone.utc)
+    assert parameters["probe_id"] == 72
+
+
+@pytest.mark.parametrize("params", [
+    {"start": "2026-11-01T12:00:00Z"},
+    {"start": "2026-11-01T12:00:00", "stop": "2026-11-01T13:00:00Z"},
+    {"start": "2026-11-01T12:00:00Z", "stop": "2026-11-01T11:00:00Z"},
+    {"start": "2026-11-01T12:00:00Z", "stop": "2026-11-09T12:00:00Z"},
+    {"probe_id": 0},
+])
+def test_invalid_observation_filters_return_422(client, params):
+    assert client.get("/measurements/1001/pings", params=params).status_code == 422
+
+
+def test_pipeline_warns_of_expired_history_without_checkpoint(tmp_path, monkeypatch):
+    engine = Mock()
+    engine.connect.side_effect = OperationalError(None, None, OSError("database offline"))
+    clickhouse = MagicMock()
+    clickhouse.__enter__.return_value.query.return_value = "1"
+    monkeypatch.setattr(pipeline_health, "ClickHouse", Mock(return_value=clickhouse))
+    monkeypatch.setattr(pipeline_health, "consumer_lag", Mock(return_value=[{
+        "expired_offset": False, "offset_ahead_of_log": False,
+        "committed": None, "earliest": 5, "lag": 0,
+    }]))
+
+    hour = datetime(2026, 11, 1, 12, tzinfo=timezone.utc)
+    result = pipeline_health.snapshot(engine, 1001, hour, tmp_path)
+
+    assert result["kafka"]["status"] == "history_expired"
+    assert result["kafka"]["lag"] == 0
+    assert result["postgres"]["status"] == "unavailable"
+    assert result["clickhouse"]["status"] == "ok"

@@ -3,10 +3,11 @@
 
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from typing import Annotated, Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
@@ -153,6 +154,33 @@ def ensure_measurement_exists(
         )
 
 
+def observation_filters(
+    start: datetime | None = None,
+    stop: datetime | None = None,
+    probe_id: int | None = Query(default=None, ge=1, le=2**31 - 1),
+) -> dict:
+    filters = {}
+    if start is not None or stop is not None:
+        if start is None or stop is None or start.utcoffset() is None or stop.utcoffset() is None:
+            raise HTTPException(422, "Provide both start and stop with timezones.")
+        start, stop = start.astimezone(timezone.utc), stop.astimezone(timezone.utc)
+        if not timedelta(0) < stop - start <= timedelta(days=7):
+            raise HTTPException(422, "Choose a positive time range of at most seven days.")
+        filters.update(start=start, stop=stop)
+    if probe_id is not None:
+        filters["probe_id"] = probe_id
+    return filters
+
+
+def observation_predicates(filters: dict) -> str:
+    clauses = []
+    if "start" in filters:
+        clauses.append("AND event_time >= :start AND event_time < :stop")
+    if "probe_id" in filters:
+        clauses.append("AND probe_id = :probe_id")
+    return "\n".join(clauses)
+
+
 # ---------------------------------------------------------
 # Health endpoint
 # ---------------------------------------------------------
@@ -209,6 +237,7 @@ def list_measurements(request: Request):
 def get_hourly_metrics(
     measurement_id: int,
     request: Request,
+    filters: Annotated[dict, Depends(observation_filters)],
     limit: int = Query(default=24, ge=1, le=168),
 ):
     """Retrieve hourly latency and packet-loss statistics."""
@@ -216,7 +245,7 @@ def get_hourly_metrics(
 
     return execute_query(
         request,
-        """
+        f"""
         SELECT
             measurement_id,
 
@@ -256,6 +285,7 @@ def get_hourly_metrics(
         FROM fact_ping
 
         WHERE measurement_id = :measurement_id
+        {observation_predicates(filters)}
 
         GROUP BY
             measurement_id,
@@ -268,6 +298,7 @@ def get_hourly_metrics(
         {
             "measurement_id": measurement_id,
             "limit": limit,
+            **filters,
         },
     )
 
@@ -285,6 +316,7 @@ def get_hourly_metrics(
 def get_recent_pings(
     measurement_id: int,
     request: Request,
+    filters: Annotated[dict, Depends(observation_filters)],
     limit: int = Query(default=50, ge=1, le=500),
 ):
     """Retrieve recent persisted ping observations."""
@@ -292,7 +324,7 @@ def get_recent_pings(
 
     return execute_query(
         request,
-        """
+        f"""
         SELECT
             measurement_id,
             probe_id,
@@ -306,12 +338,14 @@ def get_recent_pings(
             maximum_rtt_ms AS max_rtt_ms
         FROM fact_ping
         WHERE measurement_id = :measurement_id
+        {observation_predicates(filters)}
         ORDER BY event_time DESC, id DESC
         LIMIT :limit
         """,
         {
             "measurement_id": measurement_id,
             "limit": limit,
+            **filters,
         },
     )
 
@@ -495,3 +529,52 @@ def get_verified_hourly_metrics(
     except (RuntimeError, OSError, httpx.HTTPError, SQLAlchemyError) as exc:
         logger.exception("Verified hourly query failed")
         raise HTTPException(status_code=503, detail="The analytics comparison is unavailable.") from exc
+
+
+@app.get("/measurements/{measurement_id}/investigation/{view}", tags=["Investigations"])
+def get_investigation(
+    measurement_id: int,
+    view: Literal["geography", "probes", "incidents"],
+    request: Request,
+    filters: Annotated[dict, Depends(observation_filters)],
+):
+    """Return investigation evidence for an explicit UTC event-time window."""
+    from probenet.api import investigations
+
+    if "start" not in filters:
+        raise HTTPException(422, "This investigation requires start and stop timestamps.")
+    ensure_measurement_exists(request, measurement_id)
+    params = {"measurement_id": measurement_id, "probe_id": None, **filters}
+    if view == "incidents":
+        params.update(
+            baseline_start=filters["start"] - timedelta(days=investigations.BASELINE_DAYS),
+            baseline_rtt=investigations.BASELINE_MIN_RTT,
+            current_rtt=investigations.MIN_CURRENT_RTT,
+            baseline_packets=investigations.MIN_BASELINE_PACKETS,
+            current_packets=investigations.MIN_CURRENT_PACKETS,
+        )
+    return execute_query(
+        request,
+        {"geography": investigations.GEOGRAPHY, "probes": investigations.PROBES,
+         "incidents": investigations.INCIDENTS}[view],
+        params,
+    )
+
+
+@app.get("/pipeline-health", tags=["Monitoring"])
+def get_pipeline_health(
+    request: Request,
+    measurement_id: int = Query(ge=1, le=2**31 - 1),
+    archive_start: datetime | None = None,
+):
+    """Check pipeline components and one completed UTC archive hour."""
+    from probenet.api.pipeline_health import snapshot
+
+    current_hour = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    start = archive_start if archive_start is not None else current_hour - timedelta(hours=1)
+    if start.utcoffset() is None:
+        raise HTTPException(422, "Archive start must include a timezone.")
+    start = start.astimezone(timezone.utc)
+    if start >= current_hour or start != start.replace(minute=0, second=0, microsecond=0):
+        raise HTTPException(422, "Select the start of a completed UTC hour.")
+    return snapshot(request.app.state.engine, measurement_id, start)
