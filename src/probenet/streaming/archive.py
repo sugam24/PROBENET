@@ -69,13 +69,18 @@ def archive_usage(root: Path) -> int:
     )
 
 
+def archive_directory(root: Path, measurement_id: int, start, stop) -> Path:
+    parent = root / f"measurement_id={measurement_id}" / f"event_date={start.date()}"
+    interval = f"{start.strftime('%H%M%S%f')}-{stop.strftime('%Y%m%dT%H%M%S%f')}"
+    return parent / interval
+
+
 def export_window(engine, root: Path, measurement_id: int, start, stop) -> Path:
     start, stop = validate_window(measurement_id, start, stop)
     root.mkdir(parents=True, exist_ok=True)
-    parent = root / f"measurement_id={measurement_id}" / f"event_date={start.date()}"
+    destination = archive_directory(root, measurement_id, start, stop)
+    parent = destination.parent
     parent.mkdir(parents=True, exist_ok=True)
-    interval_name = f"{start.strftime('%H%M%S%f')}-{stop.strftime('%Y%m%dT%H%M%S%f')}"
-    destination = parent / interval_name
     if destination.exists():
         verified_archive(destination)
         return destination

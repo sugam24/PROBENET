@@ -6,7 +6,7 @@ import logging
 import shutil
 from pathlib import Path
 
-from confluent_kafka import Consumer, KafkaException, TopicPartition
+from confluent_kafka import KafkaException
 from sqlalchemy import text
 
 from probenet.backfill.rest_client import parse_utc
@@ -21,8 +21,7 @@ from probenet.streaming.archive import (
 from probenet.streaming.clickhouse import TABLE, ClickHouse
 from probenet.streaming.consumer import run_consumer
 from probenet.streaming.kafka import (
-    bootstrap_servers,
-    committed_offsets,
+    consumer_lag,
     ensure_topic,
     group_id,
     topic_name,
@@ -30,34 +29,7 @@ from probenet.streaming.kafka import (
 
 
 def status(engine, root):
-    topic = topic_name()
-    consumer = Consumer(
-        {"bootstrap.servers": bootstrap_servers(), "group.id": group_id()}
-    )
-    try:
-        metadata = consumer.list_topics(topic, timeout=10).topics[topic]
-        if metadata.error is not None:
-            raise KafkaException(metadata.error)
-        offsets = committed_offsets(
-            consumer,
-            [TopicPartition(topic, number) for number in sorted(metadata.partitions)],
-        )
-        lag = []
-        for item in offsets:
-            low, high = consumer.get_watermark_offsets(item, timeout=10, cached=False)
-            lag.append(
-                {
-                    "partition": item.partition,
-                    "earliest": low,
-                    "latest": high,
-                    "committed": item.offset if item.offset >= 0 else None,
-                    "lag": max(0, high - max(low, item.offset)),
-                    "expired_offset": 0 <= item.offset < low,
-                    "offset_ahead_of_log": item.offset > high,
-                }
-            )
-    finally:
-        consumer.close()
+    lag = consumer_lag()
     with ClickHouse() as ch:
         clickhouse_bytes = int(
             ch.query(
@@ -96,7 +68,7 @@ def status(engine, root):
     if sum(part["lag"] for part in lag) >= 10_000:
         alerts.append("Kafka consumer lag has reached 10,000 records.")
     return {
-        "topic": topic,
+        "topic": topic_name(),
         "group": group_id(),
         "partitions": lag,
         "postgres_bytes": pg_bytes,

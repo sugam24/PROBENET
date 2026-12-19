@@ -36,7 +36,7 @@ def round_decimal(value, scale: str):
 
 
 class ClickHouse:
-    def __init__(self):
+    def __init__(self, *, timeout: float = 30):
         load_dotenv(PROJECT_ROOT / ".env")
         password = (
             os.getenv("PROBENET_CLICKHOUSE_PASSWORD")
@@ -45,7 +45,7 @@ class ClickHouse:
         self.client = httpx.Client(
             base_url=os.getenv("PROBENET_CLICKHOUSE_URL", "http://127.0.0.1:8123"),
             headers={"X-ClickHouse-User": "probenet", "X-ClickHouse-Key": password},
-            timeout=30,
+            timeout=timeout,
         )
 
     def __enter__(self):

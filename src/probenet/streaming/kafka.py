@@ -4,7 +4,13 @@ import os
 from collections.abc import Sequence
 from time import sleep
 
-from confluent_kafka import KafkaError, KafkaException, Producer
+from confluent_kafka import (
+    Consumer,
+    KafkaError,
+    KafkaException,
+    Producer,
+    TopicPartition,
+)
 from confluent_kafka.admin import AdminClient, ConfigResource, NewTopic
 
 from probenet.streaming.envelope import PingEnvelope
@@ -125,3 +131,35 @@ class Publisher:
         for error in outcomes:
             if error is not None:
                 raise KafkaException(error)
+
+
+def consumer_lag(timeout: float = 10):
+    topic = topic_name()
+    consumer = Consumer(
+        {"bootstrap.servers": bootstrap_servers(), "group.id": group_id()}
+    )
+    try:
+        metadata = consumer.list_topics(topic, timeout=timeout).topics[topic]
+        if metadata.error is not None:
+            raise KafkaException(metadata.error)
+        offsets = committed_offsets(
+            consumer,
+            [TopicPartition(topic, number) for number in sorted(metadata.partitions)],
+        )
+        lag = []
+        for item in offsets:
+            low, high = consumer.get_watermark_offsets(item, timeout=timeout, cached=False)
+            lag.append(
+                {
+                    "partition": item.partition,
+                    "earliest": low,
+                    "latest": high,
+                    "committed": item.offset if item.offset >= 0 else None,
+                    "lag": max(0, high - max(low, item.offset)),
+                    "expired_offset": 0 <= item.offset < low,
+                    "offset_ahead_of_log": item.offset > high,
+                }
+            )
+    finally:
+        consumer.close()
+    return lag

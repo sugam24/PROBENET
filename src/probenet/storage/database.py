@@ -23,4 +23,4 @@ def get_engine() -> Engine:
         database="probenet",
     )
 
-    return create_engine(url, pool_pre_ping=True)
+    return create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": 5})
