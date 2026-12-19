@@ -10,6 +10,8 @@ ProbeNet combines live ingestion, resumable historical imports, a tested warehou
 
 **Release candidate:** clean-room verification completed locally. Hosted CI and the version tag are the publication gates.
 
+**[Chapter-by-chapter build history (M0–M8)](docs/development-roadmap.md#roadmap)**
+
 [Technical design](docs/architecture.md) · [Architecture decisions](docs/architecture_decisions.md) · [Recovery runbooks](docs/m7_investigation.md#recovery-runbooks) · [Release evidence](docs/release_acceptance.md) · [Demo](docs/demo.md)
 
 ## Quick start
