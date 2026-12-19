@@ -1,0 +1,124 @@
+{
+  "date_utc": "2026-12-19",
+  "base_commit": "c23456c",
+  "mode": "isolated local release-candidate verification",
+  "ci_command_results": {
+    "unit_passed": 82,
+    "postgres_integration_passed": 6,
+    "warehouse_integration_passed": 1,
+    "standalone_storage_checks_passed": 2,
+    "alembic_head": "80826f953ab1"
+  },
+  "streaming": {
+    "live_trace": {
+      "measurement_id": 1001,
+      "probe_id": 1017931,
+      "event_time": "2026-12-19T15:13:07+00:00",
+      "received_at": "2026-12-19T15:13:41.837375+00:00",
+      "average_rtt_ms": 25.915593666666666,
+      "packets_sent": 3,
+      "packets_received": 3
+    },
+    "topic_messages": 1376,
+    "crash_batch": 64,
+    "committed_before_restart": null,
+    "canonical_before_and_after_retry": 64,
+    "canonical_final_and_after_replay": 1376,
+    "clickhouse_final": 1376,
+    "final_lag": 0
+  },
+  "historical": {
+    "first_inserted": 4,
+    "replay_duplicates": 4,
+    "replay_inserted": 0,
+    "succeeded_runs": 2,
+    "warehouse_observations": 4,
+    "archive_observations": 4,
+    "attempts": [
+      {
+        "id": 18,
+        "start_utc": "2026-11-01 12:00:00+00:00",
+        "stop_utc": "2026-11-01 12:05:00+00:00",
+        "status": "succeeded",
+        "inserted": 2,
+        "duplicates": 0
+      },
+      {
+        "id": 19,
+        "start_utc": "2026-11-01 12:05:00+00:00",
+        "stop_utc": "2026-11-01 12:10:00+00:00",
+        "status": "succeeded",
+        "inserted": 1,
+        "duplicates": 0
+      },
+      {
+        "id": 20,
+        "start_utc": "2026-11-01 12:10:00+00:00",
+        "stop_utc": "2026-11-01 12:15:00+00:00",
+        "status": "succeeded",
+        "inserted": 1,
+        "duplicates": 0
+      },
+      {
+        "id": 21,
+        "start_utc": "2026-11-01 12:00:00+00:00",
+        "stop_utc": "2026-11-01 12:05:00+00:00",
+        "status": "succeeded",
+        "inserted": 0,
+        "duplicates": 2
+      },
+      {
+        "id": 22,
+        "start_utc": "2026-11-01 12:05:00+00:00",
+        "stop_utc": "2026-11-01 12:10:00+00:00",
+        "status": "succeeded",
+        "inserted": 0,
+        "duplicates": 1
+      },
+      {
+        "id": 23,
+        "start_utc": "2026-11-01 12:10:00+00:00",
+        "stop_utc": "2026-11-01 12:15:00+00:00",
+        "status": "succeeded",
+        "inserted": 0,
+        "duplicates": 1
+      }
+    ],
+    "unverified_gaps": [
+      {
+        "measurement_id": 1001,
+        "reason": "collector_stopped",
+        "start_utc": "2026-12-19 15:13:25+00:00",
+        "stop_utc": null
+      },
+      {
+        "measurement_id": 1004,
+        "reason": "collector_stopped",
+        "start_utc": "2026-12-19 15:13:25+00:00",
+        "stop_utc": null
+      },
+      {
+        "measurement_id": 1005,
+        "reason": "collector_stopped",
+        "start_utc": "2026-12-19 15:13:25+00:00",
+        "stop_utc": null
+      }
+    ]
+  },
+  "parquet_final": {
+    "measurement_id": 1001,
+    "hour_utc": "2026-11-01T12:00:00Z",
+    "observations": 8,
+    "packets_sent": 24,
+    "packets_lost": 0,
+    "mean_observation_rtt_ms": 67.65,
+    "parquet_bytes": 4980,
+    "postgres_clickhouse_parity": true
+  },
+  "docker_memory_mib_snapshot": {
+    "postgres": 35.42,
+    "kafka": 365.1,
+    "clickhouse": 547.3,
+    "airflow": 1001
+  }
+}
